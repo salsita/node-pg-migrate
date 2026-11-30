@@ -158,7 +158,7 @@ The integration tests live in [test/integration](test/integration) and run again
 By default they use PostgreSQL 18; set `PGM_VERSIONS` to test other versions:
 
 ```shell
-PGM_VERSIONS=14,18 pnpm run test:integration --run
+PGM_VERSIONS=15,18 pnpm run test:integration --run
 ```
 
 If your change generates new SQL, please verify that PostgreSQL actually accepts it, either with an integration test or by adding a migration to [test/migrations](test/migrations).
