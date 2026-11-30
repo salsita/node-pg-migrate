@@ -1,8 +1,8 @@
-diff --git a/dist/node/chunk-BYTgXTwz.js b/dist/node/chunk-BYTgXTwz.js
-index 94bb6c8ed28caeac6dce3c1bcc7ef6bc01de8955..596de913b792fe380d3e3e15c1918a6cde1dced7 100644
---- a/dist/node/chunk-BYTgXTwz.js
-+++ b/dist/node/chunk-BYTgXTwz.js
-@@ -22561,7 +22561,7 @@ const webfontMarkerRE = /\/(?:\*|\/) *webfont-marker-begin *(?:\*\/|\n|\r|\n\r|\
+diff --git a/dist/node/chunk-BjrVv9r8.js b/dist/node/chunk-BjrVv9r8.js
+index cb31fd6fd6e2237e59979f673402d3dab77c7d03..9a75d257e44ca3a59cc82d9c9c5ee6934bd509aa 100644
+--- a/dist/node/chunk-BjrVv9r8.js
++++ b/dist/node/chunk-BjrVv9r8.js
+@@ -22448,7 +22448,7 @@ const webfontMarkerRE = /\/(?:\*|\/) *webfont-marker-begin *(?:\*\/|\n|\r|\n\r|\
  			return enabled ? code.match(webfontMarkerRE)?.[1] : code.replace(webfontMarkerRE, "");
  		}
  	}
