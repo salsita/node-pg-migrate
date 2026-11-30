@@ -49,6 +49,11 @@ that reads this option and passes it to an API accepting `MigrationDirection` (`
 
 ### Breaking changes
 
+#### PostgreSQL 14 is no longer supported
+
+PostgreSQL 14 reached end of life in November 2026. `v10` requires
+PostgreSQL 15 or higher and is no longer tested against PostgreSQL 14.
+
 #### View option strings are literal values
 
 `createView` and `alterView` now escape option strings as values instead of
