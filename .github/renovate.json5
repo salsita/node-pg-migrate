@@ -18,7 +18,8 @@
       "groupName": "devDependencies",
       "matchDepTypes": ["devDependencies"],
       "rangeStrategy": "bump",
-      "minimumReleaseAge": null
+      // pnpm rejects lockfile entries younger than its minimumReleaseAge (1 day), so never propose fresher ones
+      "minimumReleaseAge": "1 day"
     },
     {
       "groupName": "dependencies",
@@ -48,17 +49,17 @@
     {
       "groupName": "oxlint",
       "matchPackageNames": ["oxlint", "oxlint-tsgolint"],
-      "minimumReleaseAge": null
+      "minimumReleaseAge": "1 day"
     },
     {
       "groupName": "vitest",
       "matchPackageNames": ["@vitest/**", "vitest"],
-      "minimumReleaseAge": null
+      "minimumReleaseAge": "1 day"
     },
     {
       "groupName": "oxfmt",
       "matchPackageNames": ["oxfmt"],
-      "minimumReleaseAge": null
+      "minimumReleaseAge": "1 day"
     },
     {
       "groupName": "typescript",
