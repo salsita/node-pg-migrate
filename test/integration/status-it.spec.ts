@@ -157,9 +157,21 @@ describe.each(PG_VERSIONS)(
       ]);
     });
 
+    const { builtins } = pg.types;
+
     it.each([
-      { oids: [1184] },
-      { oids: [1184, 1114, 1700, 701, 20, 25, 1043] },
+      { oids: [builtins.TIMESTAMPTZ] },
+      {
+        oids: [
+          builtins.TIMESTAMPTZ,
+          builtins.TIMESTAMP,
+          builtins.NUMERIC,
+          builtins.FLOAT8,
+          builtins.INT8,
+          builtins.TEXT,
+          builtins.VARCHAR,
+        ],
+      },
     ])(
       'returns Dates independently of global parsers $oids',
       async ({ oids }) => {
@@ -177,7 +189,7 @@ describe.each(PG_VERSIONS)(
         try {
           for (const { oid } of parsers) {
             pg.types.setTypeParser(oid, (value) =>
-              oid === 1184 ? value : 'overridden'
+              oid === builtins.TIMESTAMPTZ ? value : 'overridden'
             );
           }
           const migrations = await getMigrationStatus(options());

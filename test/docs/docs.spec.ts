@@ -58,7 +58,6 @@ function watchBrowserErrors(page: Page): string[] {
   return errors;
 }
 
-// oxlint-disable-next-line vitest/prefer-each -- Playwright has no test.each
 for (const path of builtPages()) {
   test(`${path} loads and hydrates without errors`, async ({ page }) => {
     const errors = watchBrowserErrors(page);

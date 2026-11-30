@@ -369,7 +369,7 @@ describe('in-memory migration loading', () => {
         logger
       );
 
-      await migrations[0]._getAction('up')({} as MigrationBuilder);
+      await migrations[0]._getAction('up')({} as unknown as MigrationBuilder);
       expect(up).toHaveBeenCalledOnce();
       expect(migrations[0]?.down).toBe(false);
     }
@@ -394,7 +394,7 @@ describe('in-memory migration loading', () => {
     );
 
     expect(migrations[0]?.up).toBe(up);
-    await migrations[0]._getAction('down')({} as MigrationBuilder);
+    await migrations[0]._getAction('down')({} as unknown as MigrationBuilder);
     expect(down).toHaveBeenCalledOnce();
     expect(migrations[0]?.typeShorthands).toEqual({ title: 'text' });
   });
@@ -425,7 +425,7 @@ describe('in-memory migration loading', () => {
         },
         logger
       );
-      const pgm = {} as MigrationBuilder;
+      const pgm = {} as unknown as MigrationBuilder;
 
       await migrations[0]._getAction('up')(pgm);
       await migrations[0]._getAction('down')(pgm);
