@@ -287,18 +287,30 @@ describe.each(PG_VERSIONS)(
 
     it('should round-trip escaped strings and arrays independently of backslash settings', async () => {
       const values = [String.raw`user\'s`, 'tag$pga', 'tag$pga$pgb'];
+      const {
+        rows: [{ server_version_num: serverVersionNum }],
+      } = await client.query<{ server_version_num: string }>(
+        'SHOW server_version_num'
+      );
+      // PostgreSQL 19 removed non-standard string literals, so
+      // `standard_conforming_strings` can no longer be turned off.
+      const settings =
+        Number(serverVersionNum) >= 190_000 ? ['on'] : ['on', 'off'];
+
       try {
-        await client.query('SET standard_conforming_strings = off');
-        for (const value of values) {
-          const result = await client.query<{ value: string }>(
-            `SELECT ${escapeValue(value)}::text AS value`
+        for (const setting of settings) {
+          await client.query(`SET standard_conforming_strings = ${setting}`);
+          for (const value of values) {
+            const result = await client.query<{ value: string }>(
+              `SELECT ${escapeValue(value)}::text AS value`
+            );
+            expect(result.rows).toEqual([{ value }]);
+          }
+          const result = await client.query<{ value: string[][] }>(
+            `SELECT ${escapeValue([values])}::text[] AS value`
           );
-          expect(result.rows).toEqual([{ value }]);
+          expect(result.rows).toEqual([{ value: [values] }]);
         }
-        const result = await client.query<{ value: string[][] }>(
-          `SELECT ${escapeValue([values])}::text[] AS value`
-        );
-        expect(result.rows).toEqual([{ value: [values] }]);
       } finally {
         await client.query('RESET standard_conforming_strings');
       }

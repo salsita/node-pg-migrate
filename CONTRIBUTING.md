@@ -155,10 +155,10 @@ Please add a test for each new option, and for reversible operations, a test tha
 ### Integration tests
 
 The integration tests live in [test/integration](test/integration) and run against a real PostgreSQL database started via [Testcontainers](https://testcontainers.com), so Docker has to be running.
-By default they use PostgreSQL 18; set `PGM_VERSIONS` to test other versions:
+By default they use PostgreSQL 19; set `PGM_VERSIONS` to test other versions:
 
 ```shell
-PGM_VERSIONS=15,18 pnpm run test:integration --run
+PGM_VERSIONS=15,19 pnpm run test:integration --run
 ```
 
 If your change generates new SQL, please verify that PostgreSQL actually accepts it, either with an integration test or by adding a migration to [test/migrations](test/migrations).
