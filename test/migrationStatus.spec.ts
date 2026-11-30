@@ -214,7 +214,7 @@ describe('getMigrationStatus', () => {
 
   it('accepts a caller-owned client and validates before connecting', async () => {
     const { connection, options } = setup();
-    const dbClient = {} as ClientBase;
+    const dbClient = {} as unknown as ClientBase;
     const { databaseUrl: _databaseUrl, ...rest } = options;
     await getMigrationStatus({ ...rest, dbClient });
     expect(db.db).toHaveBeenCalledWith(dbClient, expect.any(Object));
