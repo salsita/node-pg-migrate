@@ -145,6 +145,8 @@ The classic SQL template uses marker comments:
 
 Behavior for a single `.sql` file:
 
+- write each marker on its own SQL comment line, with both words on that line. Markers inside string literals, quoted identifiers, dollar-quoted bodies and block comments are ignored. If one of these is unterminated, the loader falls back to searching the original text
+- with only a down marker, SQL before the marker runs on `up` and the section starting at the marker runs on `down`
 - when both markers are present, `up` and `down` sections are extracted
 - when no markers are present, the full file is treated as an `up` migration
 - if there is no `down` section, there is no actionable `down` migration

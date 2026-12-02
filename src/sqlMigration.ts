@@ -10,7 +10,7 @@ function createMigrationCommentRegex(direction: 'up' | 'down'): RegExp {
 }
 
 /** Preserve offsets and line endings while hiding SQL literals and block comments. */
-function maskSqlContexts(content: string): string {
+function maskSqlContexts(content: string): string | undefined {
   const identifierCharacter = /[A-Za-z_0-9$\u0080-\uFFFF]/;
   const dollarQuote =
     /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z_0-9\u0080-\uFFFF]*)?\$/y;
@@ -31,7 +31,9 @@ function maskSqlContexts(content: string): string {
   while (index < content.length) {
     const character = content[index];
     const next = content[index + 1];
-    if (/\s/.test(character)) {
+    const code = content.codePointAt(index) ?? 0;
+    // PostgreSQL scanner whitespace: space and ASCII TAB through CR.
+    if (code === 32 || (code >= 9 && code <= 13)) {
       continuationNewline ||= character === '\n' || character === '\r';
       index += 1;
     } else if (character === '-' && next === '-') {
@@ -45,6 +47,7 @@ function maskSqlContexts(content: string): string {
       }
     } else if (character === '/' && next === '*') {
       const start = index;
+      escapeContinuation = false;
       let depth = 1;
       index += 2;
       while (index < content.length && depth > 0) {
@@ -55,10 +58,11 @@ function maskSqlContexts(content: string): string {
           depth -= 1;
           index += 2;
         } else {
-          continuationNewline ||=
-            content[index] === '\n' || content[index] === '\r';
           index += 1;
         }
+      }
+      if (depth > 0) {
+        return undefined;
       }
       mask(start, index);
     } else if (character === "'" || character === '"') {
@@ -69,9 +73,12 @@ function maskSqlContexts(content: string): string {
           !identifierCharacter.test(content[index - 2] ?? '')) ||
           (escapeContinuation && continuationNewline));
       index += 1;
-      while (index < content.length) {
+      while (true) {
+        if (index >= content.length) {
+          return undefined;
+        }
         if (backslashEscapes && content[index] === '\\') {
-          index += Math.min(2, content.length - index);
+          index += 2;
         } else if (
           content[index] === character &&
           content[index + 1] !== character
@@ -96,7 +103,10 @@ function maskSqlContexts(content: string): string {
           : undefined;
       if (delimiter) {
         const end = content.indexOf(delimiter, index + delimiter.length);
-        const quoteEnd = end < 0 ? content.length : end + delimiter.length;
+        if (end < 0) {
+          return undefined;
+        }
+        const quoteEnd = end + delimiter.length;
         mask(index, quoteEnd);
         index = quoteEnd;
       } else {
@@ -159,7 +169,8 @@ export function getActions(content: string): MigrationBuilderActions {
   const upMigrationCommentRegex = createMigrationCommentRegex('up');
   const downMigrationCommentRegex = createMigrationCommentRegex('down');
 
-  const searchable = maskSqlContexts(content);
+  // An incomplete scan can hide a real boundary, e.g. with legacy backslash escapes.
+  const searchable = maskSqlContexts(content) ?? content;
   const upMigrationStart = searchable.search(upMigrationCommentRegex);
   const downMigrationStart = searchable.search(downMigrationCommentRegex);
   const headerEnd = Math.min(

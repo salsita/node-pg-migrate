@@ -54,6 +54,13 @@ that reads this option and passes it to an API accepting `MigrationDirection` (`
 PostgreSQL 14 reached end of life in November 2026. `v10` requires
 PostgreSQL 15 or higher and is no longer tested against PostgreSQL 14.
 
+#### SQL migration section markers
+
+If a single-file SQL migration uses a section marker inside a block comment
+or splits its words across lines, move the marker to a top-level line comment.
+Write `-- Up Migration` or `-- Down Migration` on one line at the intended
+section boundary. See [SQL migration markers](migration-loading-strategies#markers-and-default-fallback).
+
 #### View option strings are literal values
 
 `createView` and `alterView` now escape option strings as values instead of
