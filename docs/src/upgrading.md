@@ -165,8 +165,9 @@ a transaction of the caller nothing changes: the runner sets the path and does n
 restore it. On PostgreSQL, a rollback undoes the path change and a commit keeps it.
 On CockroachDB, a session `SET` can survive `ROLLBACK` (see its
 [`SET`/`ROLLBACK` limitation](https://www.cockroachlabs.com/docs/v25.3/known-limitations#set-does-not-rollback-in-a-transaction)).
-Save the original `search_path` before the transaction and restore it explicitly
-after the transaction ends, before reusing or releasing the client.
+To return the client with its original `search_path`, save it before the
+transaction. After a commit on either database or a rollback on CockroachDB,
+restore it before reusing or releasing the client.
 
 #### The programmatic API validates migrationsTable
 

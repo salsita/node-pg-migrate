@@ -195,10 +195,14 @@ runs, transactions, advisory locks, and read-only dry runs.
 > [!NOTE]
 > If you use `dbClient`, you should not use `databaseUrl` at the same time and vice versa.
 
-With `schema` set, the `search_path` of a supplied `dbClient` is restored when the run ends, on
-success or failure, so a client that goes back to a pool keeps the path it had. A client that is
-inside a transaction when it is passed in is left as before: there the session's own path cannot
-be read behind a possible `SET LOCAL`, and the end of that transaction decides what remains.
+With `schema` set, the runner restores the original `search_path` of a supplied
+`dbClient` on success or failure if the client was outside a transaction at entry.
+Inside a caller transaction, a previous `SET LOCAL` can hide the session path, so
+the runner sets the migration path and leaves restoration to the caller.
+PostgreSQL keeps that change on commit and undoes it on rollback. On CockroachDB
+the change can [survive a rollback](https://www.cockroachlabs.com/docs/v25.3/known-limitations#set-does-not-rollback-in-a-transaction).
+To return the client with its original path, save it before the transaction and
+restore it after a commit on either database or after a rollback on CockroachDB.
 
 `migrationsTable` is required and must be a non-empty string. Unlike the CLI,
 the programmatic API does not default to `pgmigrations`. An omitted or invalid
