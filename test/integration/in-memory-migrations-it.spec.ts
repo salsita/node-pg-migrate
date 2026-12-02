@@ -199,9 +199,19 @@ describe.each(PG_VERSIONS)(
       await client.query('DROP SCHEMA app CASCADE');
     });
 
-    it.each(['empty', 'success', 'failure', 'dry run'])(
+    const expectSuccess = (run: Promise<unknown>) =>
+      expect(run).resolves.toBeDefined();
+    const expectDivisionByZero = (run: Promise<unknown>) =>
+      expect(run).rejects.toThrow('division by zero');
+
+    it.each([
+      ['empty', expectSuccess],
+      ['success', expectSuccess],
+      ['failure', expectDivisionByZero],
+      ['dry run', expectSuccess],
+    ] as const)(
       'restores search_path despite a session transaction probe set to on (%s)',
-      async (outcome) => {
+      async (outcome, assertOutcome) => {
         const searchPath = async () =>
           (await client.query<{ search_path: string }>('SHOW search_path'))
             .rows[0].search_path;
@@ -235,13 +245,7 @@ describe.each(PG_VERSIONS)(
             log: () => {},
           });
 
-          const error = await run.then(
-            () => null,
-            (error: unknown) => error
-          );
-          expect(error instanceof Error ? error.message : error).toBe(
-            outcome === 'failure' ? 'division by zero' : null
-          );
+          await assertOutcome(run);
 
           expect(await searchPath()).toBe(before);
           const { rows } = await client.query<{ setting: string }>(
