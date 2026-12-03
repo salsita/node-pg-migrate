@@ -86,7 +86,7 @@
     "templates"
   ],
   "dependencies": {
-    "glob": "~13.0.0",
+    "glob": "~14.0.0",
     "jiti": "~2.7.0",
     "yargs": "~18.0.0"
   },
