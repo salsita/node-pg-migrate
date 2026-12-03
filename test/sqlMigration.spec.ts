@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { MigrationAction } from '../src/migration';
 import type { MigrationBuilder } from '../src/migrationBuilder';
 import { getActions } from '../src/sqlMigration';
+
+async function runSql(action: MigrationAction | false | undefined) {
+  const sql = vi.fn();
+  if (action) {
+    await action({ sql } as unknown as MigrationBuilder);
+  }
+  return sql;
+}
 
 describe('sqlMigration', () => {
   describe('getActions', () => {
@@ -158,6 +167,173 @@ describe('sqlMigration', () => {
       // @ts-expect-error: simplified for testing
       down({ sql });
       expect(sql).toHaveBeenLastCalledWith(downMigration);
+    });
+
+    it.each([
+      [
+        'single-quoted string',
+        "SELECT '\n-- Down Migration\n-- Up Migration\n';\n",
+      ],
+      ['string closed at end of file', "SELECT '\n-- Down Migration\n'"],
+      ['doubled single quote', "SELECT 'it''s\n-- Down Migration\n';\n"],
+      [
+        'escape string',
+        String.raw`SELECT E'it\'s
+-- Down Migration
+-- Up Migration
+';
+`,
+      ],
+      [
+        'continued escape string',
+        String.raw`SELECT E'first'
+  'it\'s
+-- Down Migration
+-- Up Migration
+';
+`,
+      ],
+      [
+        'escape string continued across a line comment',
+        String.raw`SELECT E'first' -- comment
+'it\'s
+-- Down Migration
+';
+`,
+      ],
+      [
+        'quoted identifier',
+        'CREATE TABLE "table\n-- Down Migration\n-- Up Migration\n" (id integer);\n',
+      ],
+      [
+        'doubled identifier quote',
+        'CREATE TABLE "table""name\n-- Down Migration\n" (id integer);\n',
+      ],
+      [
+        'untagged dollar string',
+        'SELECT $$\n-- Down Migration\n-- Up Migration\n$$;\n',
+      ],
+      [
+        'tagged dollar string',
+        'SELECT $body$\n-- Down Migration\n-- Up Migration\n$body$;\n',
+      ],
+      [
+        'Unicode dollar tag',
+        'SELECT $表_1$\n-- Down Migration\n-- Up Migration\n$表_1$;\n',
+      ],
+      [
+        'case-sensitive dollar tag',
+        'SELECT $body$\n$BODY$\n-- Down Migration\n$body$;\n',
+      ],
+      [
+        'block comment',
+        '/*\n-- Down Migration\n-- Up Migration\n*/\nSELECT 1;\n',
+      ],
+      [
+        'nested block comment',
+        '/* outer /* inner */\n-- Down Migration\n-- Up Migration\n*/\nSELECT 1;\n',
+      ],
+      ['line comment containing quotes', '-- \' $$ /* "\nSELECT 1;\n'],
+      [
+        'line comment containing a Unicode line separator',
+        '-- ordinary\u2028-- Down Migration\nSELECT 1;\n',
+      ],
+      [
+        'line comment containing a Unicode paragraph separator',
+        '-- ordinary\u2029-- Up Migration\nSELECT 1;\n',
+      ],
+      [
+        'comment whose marker words cross a newline',
+        'CREATE TABLE\n-- Down\nmigration (id integer);\n',
+      ],
+      [
+        'comment whose marker starts on another line',
+        'CREATE TABLE\n--\nup migration (id integer);\n',
+      ],
+    ])('ignores markers inside a %s', async (_label, content) => {
+      const { up, down } = getActions(content);
+      expect(await runSql(up)).toHaveBeenCalledExactlyOnceWith(content);
+      expect(down).toBe(false);
+    });
+
+    it.each([false, true])(
+      'finds real boundaries after quoted SQL (down first: %s)',
+      async (downFirst) => {
+        const upSection =
+          '\n-- Up Migration\nSELECT $body$\n-- Down Migration\n$body$;\n';
+        const downSection =
+          "\n-- Down Migration\nSELECT '\n-- Up Migration\n';\n";
+        const { up, down } = getActions(
+          downFirst ? downSection + upSection : upSection + downSection
+        );
+        expect(await runSql(up)).toHaveBeenCalledExactlyOnceWith(upSection);
+        expect(await runSql(down)).toHaveBeenCalledExactlyOnceWith(downSection);
+      }
+    );
+
+    it.each([
+      'SELECT name$tag$ FROM source;\n',
+      'SELECT 表$tag$ FROM source;\n',
+      'SELECT $1;\n',
+      "SELECT 'backslash\\';\n",
+      String.raw`SELECT E'backslash\\';
+`,
+      '/* outer /* inner */ remaining */\nSELECT 1;\n',
+      'SELECT $body$some text$body$;\n',
+      '-- unmatched \' " $body$ /*\r\nSELECT 1;\n',
+    ])('finds a real down marker after %j', async (prefix) => {
+      const downSection = '-- Down Migration\nSELECT 2;';
+      const { up, down } = getActions(prefix + downSection);
+      expect(await runSql(up)).toHaveBeenCalledExactlyOnceWith(prefix);
+      expect(await runSql(down)).toHaveBeenCalledExactlyOnceWith(downSection);
+    });
+
+    it.each([
+      ['a dollar string', 'SELECT $body$\n'],
+      ['a block comment', '/* outer /* inner */\n'],
+      ['an escape string', "SELECT E'\n"],
+      ['a quoted identifier', 'SELECT "\n'],
+    ])('uses raw markers when %s is unterminated', async (_label, prefix) => {
+      const downSection = '-- Down Migration\ntrailing\\';
+      const { up, down } = getActions(prefix + downSection);
+      expect(await runSql(up)).toHaveBeenCalledExactlyOnceWith(prefix);
+      expect(await runSql(down)).toHaveBeenCalledExactlyOnceWith(downSection);
+    });
+
+    it.each([
+      [
+        'a backslash-escaped ordinary string',
+        "INSERT INTO t VALUES ('it\\'s');\n",
+      ],
+      [
+        'a block comment after an escape string',
+        "SELECT E'a' /* c */\n'b\\';\n",
+      ],
+    ])('keeps DROP out of up after %s', async (_label, prefix) => {
+      const downSection = '-- Down Migration\nDROP TABLE t;';
+      const { up, down } = getActions(prefix + downSection);
+      expect(await runSql(up)).toHaveBeenCalledExactlyOnceWith(prefix);
+      expect(await runSql(down)).toHaveBeenCalledExactlyOnceWith(downSection);
+    });
+
+    it.each([
+      ['a block comment', '/* c */'],
+      ['a non-breaking space', '\u00A0'],
+      ['a byte order mark', '\uFEFF'],
+    ])('ends escape-string continuation at %s', async (_label, separator) => {
+      const upSection = `SELECT $$\n-- Down Migration\n$$;\nSELECT E'a' ${separator}\n'b\\';\n`;
+      const downSection = '-- Down Migration\nDROP TABLE t;';
+      const { up, down } = getActions(upSection + downSection);
+      expect(await runSql(up)).toHaveBeenCalledExactlyOnceWith(upSection);
+      expect(await runSql(down)).toHaveBeenCalledExactlyOnceWith(downSection);
+    });
+
+    it('preserves Unicode whitespace inside a genuine marker comment', async () => {
+      const upSection = 'SELECT 1;\n';
+      const downSection = '--\u00A0- down\u2003migration\nSELECT 2;';
+      const { up, down } = getActions(upSection + downSection);
+      expect(await runSql(up)).toHaveBeenCalledExactlyOnceWith(upSection);
+      expect(await runSql(down)).toHaveBeenCalledExactlyOnceWith(downSection);
     });
 
     it('should migrate with up comment', () => {
