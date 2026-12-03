@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v9'
     runs-on: ubuntu-latest
     name: Release
     steps:
