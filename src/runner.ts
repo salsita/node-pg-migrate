@@ -754,13 +754,93 @@ async function ensureMigrationsTable(
   }
 }
 
+/**
+ * Use ID order only when PostgreSQL's backing sequence is configured to issue increasing
+ * values across sessions. CockroachDB can expose identity columns and nextval defaults for
+ * histories where ID order is unsafe, so keep its timestamp order.
+ */
+async function getMigrationHistoryOrderBy(
+  db: DBConnection,
+  options: RunnerOption
+): Promise<string> {
+  const timestampOrder = `ORDER BY ${runOnColumn}, ${idColumn}`;
+  const types = { getTypeParser: () => (value: string) => value };
+  // Check catalog access first to avoid permission errors that would abort a dry run or a
+  // caller-owned transaction. The lookup needs no privilege on the sequence itself.
+  const [inspection] = await db.select({
+    text: `SELECT CASE WHEN pg_catalog.current_setting('${TRANSACTION_STATUS}', true) IS NULL THEN
+  pg_catalog.has_table_privilege('pg_catalog.pg_attribute', 'SELECT')
+  AND pg_catalog.has_table_privilege('pg_catalog.pg_attrdef', 'SELECT')
+  AND pg_catalog.has_table_privilege('pg_catalog.pg_depend', 'SELECT')
+  AND pg_catalog.has_table_privilege('pg_catalog.pg_sequence', 'SELECT')
+  AND pg_catalog.has_function_privilege('pg_catalog.pg_get_expr(pg_catalog.pg_node_tree, pg_catalog.oid)', 'EXECUTE')
+ELSE false END AS "canInspectSequence"`,
+    types,
+  });
+  if (inspection?.canInspectSequence !== 't') {
+    return timestampOrder;
+  }
+
+  const parameters = queryParameters();
+  const table = ownMigrationsTable(options, parameters);
+  // Identity sequences depend on their column. For a default, follow the expression's
+  // dependency on the actual sequence, which may be unowned or differ from the owned one.
+  const columns = await db.select({
+    text: `SELECT a.attidentity AS identity, pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS "defaultExpression",
+       s.seqincrement AS increment, s.seqcache AS cache, s.seqcycle AS cycle
+FROM pg_catalog.pg_attribute a
+LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+JOIN pg_catalog.pg_depend dep ON dep.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass AND (
+  (a.attidentity IN ('a', 'd') AND dep.classid = dep.refclassid
+    AND dep.refobjid = a.attrelid AND dep.refobjsubid = a.attnum AND dep.deptype IN ('a', 'i'))
+  OR
+  (a.attidentity = '' AND dep.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass
+    AND dep.objid = d.oid AND dep.refobjsubid = 0 AND dep.deptype = 'n')
+)
+JOIN pg_catalog.pg_sequence s ON s.seqrelid = CASE WHEN a.attidentity = '' THEN dep.refobjid ELSE dep.objid END
+WHERE a.attrelid = (SELECT c.oid ${table})
+AND a.attname = ${parameters.bind(idColumn)} AND NOT a.attisdropped
+AND a.atttypid IN ('pg_catalog.int2'::pg_catalog.regtype, 'pg_catalog.int4'::pg_catalog.regtype, 'pg_catalog.int8'::pg_catalog.regtype)
+AND NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_depend f
+  WHERE f.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass AND f.objid = d.oid
+  AND f.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+)`,
+    values: parameters.values,
+    types,
+  });
+  if (columns.length !== 1) {
+    return timestampOrder;
+  }
+
+  const [{ identity, defaultExpression, increment, cache, cycle }] = columns;
+  // A direct nextval default deparses with a regclass literal. The query also excludes
+  // defaults that depend on a user-defined function, including one named nextval.
+  const usesSequence =
+    identity === 'a' ||
+    identity === 'd' ||
+    (typeof defaultExpression === 'string' &&
+      /^(?:pg_catalog\.)?nextval\(E?'(?:[^'\\]|''|\\[\s\S])*'::(?:pg_catalog\.)?regclass\)$/i.test(
+        defaultExpression
+      ));
+
+  return usesSequence &&
+    typeof increment === 'string' &&
+    /^[1-9]\d*$/.test(increment) &&
+    cache === '1' &&
+    cycle === 'f'
+    ? `ORDER BY ${idColumn}`
+    : timestampOrder;
+}
+
 async function getRunMigrations(
   db: DBConnection,
   options: RunnerOption
 ): Promise<string[]> {
+  const orderBy = await getMigrationHistoryOrderBy(db, options);
   return db.column(
     nameColumn,
-    `SELECT ${nameColumn} FROM ${getMigrationTableName(options)} ORDER BY ${runOnColumn}, ${idColumn}`
+    `SELECT ${nameColumn} FROM ${getMigrationTableName(options)} ${orderBy}`
   );
 }
 
@@ -916,7 +996,7 @@ async function readMigrationHistory(
       ? purpose === 'status'
         ? (
             await db.select({
-              text: `SELECT ${nameColumn}, floor(extract(epoch FROM ${runOnColumn}::timestamptz) * 1000) AS "runOn" FROM ${getMigrationTableName(options)} ORDER BY ${runOnColumn}, ${idColumn}`,
+              text: `SELECT ${nameColumn}, floor(extract(epoch FROM ${runOnColumn}::timestamptz) * 1000) AS "runOn" FROM ${getMigrationTableName(options)} ${await getMigrationHistoryOrderBy(db, options)}`,
               types: { getTypeParser: () => (value: string) => value },
             })
           ).map(({ name, runOn }: { name: string; runOn: string }) => ({

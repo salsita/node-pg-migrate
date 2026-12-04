@@ -149,7 +149,7 @@ describe.each(PG_VERSIONS)(
       table = 'pgmigrations'
     ): Promise<string[]> {
       const { rows } = await client.query<{ name: string }>(
-        `SELECT name FROM "${schema}"."${table}" ORDER BY run_on, id`
+        `SELECT name FROM "${schema}"."${table}" ORDER BY id`
       );
 
       return rows.map((row) => row.name);

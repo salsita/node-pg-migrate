@@ -186,9 +186,13 @@ pending  003_add_users
 `applied` means the migration is recorded in the history table and its definition
 is available. `missing` means it is recorded but absent from the configured source
 (including files excluded by an ignore pattern). `pending` means its definition
-is available but it has no history record. Applied/missing entries follow history
-order; pending entries follow migration order. An empty source and history print
-`No migrations found.`. The `Run on` column shows the recorded application time
+is available but it has no history record. Applied and missing entries follow
+history order. PostgreSQL histories with a built-in integer ID backed by an
+ascending, uncached, noncycling sequence are ordered by `id`. Other histories,
+including CockroachDB histories, use `run_on`, then `id`. Pending entries follow
+in migration order. An empty source and history print
+`No migrations found.`.
+The `Run on` column shows the recorded application time
 as an ISO 8601 date, and is empty for pending migrations. History timestamps are
 interpreted using the database session's `TimeZone`; if it differs from the session
 that recorded them, the original instant cannot be recovered reliably.
