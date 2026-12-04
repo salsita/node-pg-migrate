@@ -51,12 +51,19 @@ that reads this option and passes it to an API accepting `MigrationDirection` (`
 
 #### Applied migration history order
 
-Applied migrations with sequence-backed PostgreSQL IDs are now ordered by `id`.
-If the IDs and `run_on` timestamps are in different orders, the change can affect
-order checking, which migrations rollback and redo select, and the order shown
-in status. Verify that IDs reflect application order in imported or edited
-histories before relying on automatic rollback selection. CockroachDB histories
-continue to use `run_on`, then `id`.
+Applied migrations on PostgreSQL are now ordered by `id` when the column is a
+built-in integer type and uses an identity or direct `nextval()` sequence with
+a positive increment, `CACHE 1`, and `NO CYCLE`. Other histories use `run_on`, then
+`id`. This includes noninteger IDs, descending, cached or cycling sequences,
+unavailable or ambiguous sequence metadata, and CockroachDB histories. A backwards
+clock jump can still affect histories that use timestamp order.
+
+If IDs and `run_on` timestamps disagree, ID order can affect order checking,
+which migrations rollback and redo select, and the order shown in status. The
+current sequence settings cannot establish how existing IDs were assigned.
+Verify application order before rolling back imported or manually edited histories,
+including histories affected by sequence resets or earlier settings. Sessions can
+continue using preallocated values after a sequence's cache setting changes.
 
 #### PostgreSQL 14 is no longer supported
 

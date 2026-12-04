@@ -903,32 +903,81 @@ describe('runner', () => {
     );
   });
 
+  const ascendingSequence = { increment: '1', cache: '1', cycle: 'f' };
+  const identitySequence = { ...ascendingSequence, identity: 'd' };
+  const directSequence = {
+    ...ascendingSequence,
+    defaultExpression: `nextval('"Meta"."history''seq"'::regclass)`,
+  };
+
   it.each([
     {
-      source: 'a sequence',
-      column: {
-        defaultExpression: 'nextval(\'"Meta"."history\'\'seq"\'::regclass)',
-      },
+      source: 'a direct nextval default',
+      sequences: [directSequence],
       orderBy: 'id',
     },
-    { source: 'an identity column', column: { identity: 'd' }, orderBy: 'id' },
     {
-      source: 'a manually assigned id',
-      column: { defaultExpression: null },
+      source: 'an ascending identity',
+      sequences: [identitySequence],
+      orderBy: 'id',
+    },
+    {
+      source: 'a positive nonunit increment',
+      sequences: [{ ...directSequence, increment: '12' }],
+      orderBy: 'id',
+    },
+    { source: 'a manually assigned id', sequences: [], orderBy: 'run_on, id' },
+    {
+      source: 'ambiguous sequence metadata',
+      sequences: [identitySequence, identitySequence],
       orderBy: 'run_on, id',
     },
     {
       source: 'a computed default',
-      column: { defaultExpression: "(nextval('history_seq'::regclass) % 100)" },
+      sequences: [
+        {
+          ...directSequence,
+          defaultExpression: "(nextval('history_seq'::regclass) % 100)",
+        },
+      ],
       orderBy: 'run_on, id',
     },
-    { source: 'CockroachDB', column: undefined, orderBy: 'run_on, id' },
+    {
+      source: 'a descending identity',
+      sequences: [{ ...identitySequence, increment: '-1' }],
+      orderBy: 'run_on, id',
+    },
+    {
+      source: 'a cached sequence',
+      sequences: [{ ...directSequence, cache: '10' }],
+      orderBy: 'run_on, id',
+    },
+    {
+      source: 'a cycling identity',
+      sequences: [{ ...identitySequence, cycle: 't' }],
+      orderBy: 'run_on, id',
+    },
+    {
+      source: 'missing sequence settings',
+      sequences: [{ identity: 'd' }],
+      orderBy: 'run_on, id',
+    },
+    {
+      source: 'CockroachDB or unreadable catalogs',
+      sequences: [identitySequence],
+      canInspectSequence: 'f',
+      orderBy: 'run_on, id',
+    },
   ])(
     'chooses history order for $source without decamelizing configured names',
-    async ({ column, orderBy }) => {
+    async ({ sequences, orderBy, canInspectSequence = 't' }) => {
       const query = vi.fn((sql: string | { text: string }) => {
         if (typeof sql !== 'string') {
-          return Promise.resolve({ rows: column ? [column] : [] });
+          return Promise.resolve({
+            rows: sql.text.includes('AS "canInspectSequence"')
+              ? [{ canInspectSequence }]
+              : sequences,
+          });
         }
         if (
           sql === MIGRATIONS_TABLE_EXISTS ||
@@ -964,10 +1013,20 @@ describe('runner', () => {
           text: expect.stringContaining(
             "pg_catalog.current_setting('transaction_status', true) IS NULL"
           ),
-          values: ['migration"History', 'migration"Schema', 'id'],
         }),
         undefined
       );
+      const metadataQuery = expect.objectContaining({
+        text: expect.stringContaining('JOIN pg_catalog.pg_sequence'),
+        values: ['migration"History', 'migration"Schema', 'id'],
+      });
+      expect(
+        query.mock.calls.filter(
+          ([sql]) =>
+            typeof sql !== 'string' &&
+            sql.text.includes('JOIN pg_catalog.pg_sequence')
+        )
+      ).toEqual(canInspectSequence === 't' ? [[metadataQuery, undefined]] : []);
     }
   );
 

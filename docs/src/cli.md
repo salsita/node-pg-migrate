@@ -187,9 +187,10 @@ pending  003_add_users
 is available. `missing` means it is recorded but absent from the configured source
 (including files excluded by an ignore pattern). `pending` means its definition
 is available but it has no history record. Applied and missing entries follow
-history order. PostgreSQL history with sequence-backed IDs is ordered by `id`.
-Other histories, including CockroachDB histories, are ordered by `run_on`, then
-`id`. Pending entries follow in migration order. An empty source and history print
+history order. PostgreSQL histories with a built-in integer ID backed by an
+ascending, uncached, noncycling sequence are ordered by `id`. Other histories,
+including CockroachDB histories, use `run_on`, then `id`. Pending entries follow
+in migration order. An empty source and history print
 `No migrations found.`.
 The `Run on` column shows the recorded application time
 as an ISO 8601 date, and is empty for pending migrations. History timestamps are
