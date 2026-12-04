@@ -101,9 +101,12 @@ Pending entries have no date. The history table stores timestamps without a time
 zone, so `runOn` interprets them using the database session's `TimeZone`; if this
 differs from the session that recorded them, the original instant cannot be
 recovered reliably.
-Applied/missing entries follow history order, followed by pending entries in
-migration order. The function returns an empty array when neither source nor
-history contains migrations.
+
+Applied and missing entries follow history order. PostgreSQL history with
+sequence-backed IDs is ordered by `id`. Other histories, including CockroachDB
+histories, are ordered by `run_on`, then `id`. Pending entries follow in migration
+order. The function returns an empty array when neither source nor history
+contains migrations.
 
 The function shares the runner's history-location checks and loaders, including grouped
 SQL and in-memory factories. It does not invoke migration actions or write to the database;

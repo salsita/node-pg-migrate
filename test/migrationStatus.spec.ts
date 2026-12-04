@@ -4,8 +4,18 @@ import { getMigrationStatus } from '../src';
 import * as db from '../src/db';
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+const sequenceBackedId = [
+  {
+    identity: '',
+    defaultExpression: "nextval('meta.history_id_seq'::regclass)",
+  },
+];
 
-function setup(runNames: string[] = [], hasTable = true) {
+function setup(
+  runNames: string[] = [],
+  hasTable = true,
+  idColumns = sequenceBackedId
+) {
   const connection = {
     createConnection: vi.fn().mockResolvedValue(undefined),
     connected: vi.fn(() => true),
@@ -13,13 +23,15 @@ function setup(runNames: string[] = [], hasTable = true) {
     query: vi.fn(),
     select: vi.fn<db.DBConnection['select']>((query) => {
       const sql = typeof query === 'string' ? query : query.text;
-      return Promise.resolve(
-        sql.startsWith('SELECT name, floor(')
-          ? runNames.map((name) => ({ name, runOn: '1791979200000' }))
-          : hasTable
-            ? [{}]
-            : []
-      );
+      if (sql.includes('FROM pg_catalog.pg_attribute a')) {
+        return Promise.resolve(idColumns);
+      }
+      if (sql.startsWith('SELECT name, floor(')) {
+        return Promise.resolve(
+          runNames.map((name) => ({ name, runOn: '1791979200000' }))
+        );
+      }
+      return Promise.resolve(hasTable ? [{}] : []);
     }),
     column: vi.fn().mockResolvedValue(runNames),
     addBeforeCloseListener: vi.fn(),
@@ -49,6 +61,7 @@ describe('getMigrationStatus', () => {
       const { connection, options } = setup(['001_first']);
       connection.select
         .mockResolvedValueOnce([{}])
+        .mockResolvedValueOnce(sequenceBackedId)
         .mockResolvedValueOnce([{ name: '001_first', runOn }]);
 
       await expect(getMigrationStatus(options)).resolves.toEqual([
@@ -65,10 +78,13 @@ describe('getMigrationStatus', () => {
   it('returns recorded dates for applied and missing entries, with none on pending entries', async () => {
     const { connection, options } = setup(['003_removed', '002_second']);
     const runOn = new Date('2026-10-14T12:00:00.000Z');
-    connection.select.mockResolvedValueOnce([{}]).mockResolvedValueOnce([
-      { name: '003_removed', runOn: String(runOn.getTime()) },
-      { name: '002_second', runOn: String(runOn.getTime()) },
-    ]);
+    connection.select
+      .mockResolvedValueOnce([{}])
+      .mockResolvedValueOnce(sequenceBackedId)
+      .mockResolvedValueOnce([
+        { name: '003_removed', runOn: String(runOn.getTime()) },
+        { name: '002_second', runOn: String(runOn.getTime()) },
+      ]);
 
     await expect(getMigrationStatus(options)).resolves.toEqual([
       { name: '003_removed', status: 'missing', runOn },
@@ -111,7 +127,7 @@ describe('getMigrationStatus', () => {
         { name: '001_first', status: 'pending' },
         { name: '002_second', status: 'pending' },
       ]);
-      expect(connection.select).toHaveBeenCalledTimes(hasTable ? 2 : 1);
+      expect(connection.select).toHaveBeenCalledTimes(hasTable ? 3 : 1);
       expect(connection.column).not.toHaveBeenCalled();
       expect(connection.query).not.toHaveBeenCalled();
     }
@@ -134,23 +150,38 @@ describe('getMigrationStatus', () => {
     expect(up).not.toHaveBeenCalled();
   });
 
-  it('uses quoted history names without changing the session or repairing the table', async () => {
-    const { connection, options } = setup(['001_first']);
-    await getMigrationStatus({
-      ...options,
-      migrationsSchema: 'a"b',
-      migrationsTable: 'c"d',
-    });
-    expect(connection.select).toHaveBeenCalledWith(expect.any(String), [
-      'c"d',
-      'a"b',
-    ]);
-    expect(connection.select).toHaveBeenCalledWith({
-      text: 'SELECT name, floor(extract(epoch FROM run_on::timestamptz) * 1000) AS "runOn" FROM "a""b"."c""d" ORDER BY run_on, id',
-      types: { getTypeParser: expect.any(Function) },
-    });
-    expect(connection.query).not.toHaveBeenCalled();
-  });
+  it.each([
+    {
+      database: 'PostgreSQL',
+      idColumns: sequenceBackedId,
+      orderBy: 'ORDER BY id',
+    },
+    { database: 'CockroachDB', idColumns: [], orderBy: 'ORDER BY run_on, id' },
+  ])(
+    'reads quoted history in $database without changing the session or repairing the table',
+    async ({ idColumns, orderBy }) => {
+      const { connection, options } = setup(['001_first'], true, idColumns);
+      await getMigrationStatus({
+        ...options,
+        migrationsSchema: 'a"B',
+        migrationsTable: 'c"D',
+      });
+      expect(connection.select).toHaveBeenCalledWith(expect.any(String), [
+        'c"D',
+        'a"B',
+      ]);
+      expect(connection.select).toHaveBeenCalledWith({
+        text: expect.stringContaining('FROM pg_catalog.pg_attribute a'),
+        values: ['c"D', 'a"B', 'id'],
+        types: { getTypeParser: expect.any(Function) },
+      });
+      expect(connection.select).toHaveBeenCalledWith({
+        text: `SELECT name, floor(extract(epoch FROM run_on::timestamptz) * 1000) AS "runOn" FROM "a""B"."c""D" ${orderBy}`,
+        types: { getTypeParser: expect.any(Function) },
+      });
+      expect(connection.query).not.toHaveBeenCalled();
+    }
+  );
 
   it('preserves the history-location guard', async () => {
     const { connection, options } = setup([], false);
@@ -190,6 +221,7 @@ describe('getMigrationStatus', () => {
       if (failure === 'history') {
         connection.select
           .mockResolvedValueOnce([{}])
+          .mockResolvedValueOnce(sequenceBackedId)
           .mockRejectedValueOnce(error);
       }
       const migrations =

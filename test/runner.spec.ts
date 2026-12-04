@@ -170,7 +170,8 @@ describe('runner', () => {
       let settingReads = 0;
       const events: string[] = [];
       const rejectRestoration = vi.fn().mockRejectedValue(restorationError);
-      const query = vi.fn((sql: string) => {
+      const query = vi.fn((input: string | { text: string }) => {
+        const sql = typeof input === 'string' ? input : input.text;
         events.push(sql);
         if (sql === AUTOCOMMIT_SETTING) {
           settingReads += 1;
@@ -238,7 +239,10 @@ describe('runner', () => {
           singleTransaction: true,
           ...runOptions,
         });
-      const statements = () => query.mock.calls.map(([sql]) => sql);
+      const statements = () =>
+        query.mock.calls.map(([input]) =>
+          typeof input === 'string' ? input : input.text
+        );
       const transactions = () =>
         statements().filter((sql) => /^(BEGIN|COMMIT|ROLLBACK);?$/.test(sql));
 
@@ -899,6 +903,74 @@ describe('runner', () => {
     );
   });
 
+  it.each([
+    {
+      source: 'a sequence',
+      column: {
+        defaultExpression: 'nextval(\'"Meta"."history\'\'seq"\'::regclass)',
+      },
+      orderBy: 'id',
+    },
+    { source: 'an identity column', column: { identity: 'd' }, orderBy: 'id' },
+    {
+      source: 'a manually assigned id',
+      column: { defaultExpression: null },
+      orderBy: 'run_on, id',
+    },
+    {
+      source: 'a computed default',
+      column: { defaultExpression: "(nextval('history_seq'::regclass) % 100)" },
+      orderBy: 'run_on, id',
+    },
+    { source: 'CockroachDB', column: undefined, orderBy: 'run_on, id' },
+  ])(
+    'chooses history order for $source without decamelizing configured names',
+    async ({ column, orderBy }) => {
+      const query = vi.fn((sql: string | { text: string }) => {
+        if (typeof sql !== 'string') {
+          return Promise.resolve({ rows: column ? [column] : [] });
+        }
+        if (
+          sql === MIGRATIONS_TABLE_EXISTS ||
+          sql === MIGRATIONS_TABLE_PRIMARY_KEY
+        ) {
+          return Promise.resolve({ rows: [{}] });
+        }
+        if (sql.startsWith('SELECT name FROM')) {
+          return Promise.resolve({ rows: [{ name: '001_init' }] });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+
+      await expect(
+        runner({
+          dbClient: { query } as unknown as ClientBase,
+          direction: 'up',
+          migrations: { '001_init': { up: () => {} } },
+          migrationsSchema: 'migration"Schema',
+          migrationsTable: 'migration"History',
+          decamelize: true,
+          noLock: true,
+          log: vi.fn<LogFn>(),
+        })
+      ).resolves.toEqual([]);
+
+      expect(query).toHaveBeenCalledWith(
+        `SELECT name FROM "migration""Schema"."migration""History" ORDER BY ${orderBy}`,
+        undefined
+      );
+      expect(query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: expect.stringContaining(
+            "pg_catalog.current_setting('transaction_status', true) IS NULL"
+          ),
+          values: ['migration"History', 'migration"Schema', 'id'],
+        }),
+        undefined
+      );
+    }
+  );
+
   it('should execute a basic up migration', async () => {
     const executedMigrations: Array<{
       id: number;
@@ -1036,6 +1108,7 @@ describe('runner', () => {
 
           default: {
             if (
+              typeof query === 'string' &&
               query.startsWith(
                 'DELETE FROM "public"."pgmigrations" WHERE name='
               )
@@ -1571,7 +1644,10 @@ describe('runner', () => {
       });
 
       return {
-        dbClient: { query: queryMock } as unknown as ClientBase,
+        dbClient: {
+          query: (input: string | { text: string }, values?: unknown[]) =>
+            queryMock(typeof input === 'string' ? input : input.text, values),
+        } as unknown as ClientBase,
         queryMock,
       };
     }

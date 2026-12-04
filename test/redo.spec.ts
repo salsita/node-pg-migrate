@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ClientBase } from 'pg';
+import type { ClientBase, QueryConfig } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runner } from '../src/runner';
 import type { RunnerOptionConfig } from '../src/runner';
@@ -114,7 +114,11 @@ async function setup({
     return { rows: [] };
   });
   const end = vi.fn();
-  const dbClient = { query, end } as unknown as ClientBase;
+  const dbClient = {
+    query: (input: string | QueryConfig) =>
+      query(typeof input === 'string' ? input : input.text),
+    end,
+  } as unknown as ClientBase;
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const run = (options: Partial<RunnerOptionConfig> = {}) =>
     runner({
