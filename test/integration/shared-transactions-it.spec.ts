@@ -12,7 +12,7 @@ import {
   expect,
   it,
 } from 'vitest';
-import { runner } from '../../src';
+import { getMigrationStatus, runner } from '../../src';
 import type { MigrationDirection } from '../../src/runner';
 import {
   INTEGRATION_TIMEOUT,
@@ -259,6 +259,42 @@ describe.each(targets)(
       expect(await tables()).toEqual(['control', 'events', 'pgmigrations']);
       await expectReusable(setting);
     });
+
+    it.skipIf(!('url' in target))(
+      'keeps CockroachDB history in timestamp order when unique row IDs decrease',
+      async () => {
+        await observer.query(
+          `ALTER TABLE ${schema}.pgmigrations ALTER COLUMN id SET DEFAULT unique_rowid()`
+        );
+        await migrations();
+        await runner({ ...options('up'), dbClient: client });
+        await observer.query(
+          `UPDATE ${schema}.pgmigrations
+           SET id = CASE WHEN name = $1 THEN 2 ELSE 1 END,
+               run_on = CASE WHEN name = $1 THEN TIMESTAMP '2026-01-01 00:00:00'
+                             ELSE TIMESTAMP '2026-01-01 00:00:01' END
+           WHERE name IN ($1, $2)`,
+          [first, second]
+        );
+        expect((await history()).map(({ name }) => name)).toEqual([
+          second,
+          first,
+        ]);
+
+        await expect(
+          runner({ ...options('up'), dbClient: client })
+        ).resolves.toEqual([]);
+        await expect(
+          runner({ ...options('up'), dbClient: client, dryRun: true })
+        ).resolves.toEqual([]);
+
+        const status = await getMigrationStatus({
+          ...options('up'),
+          dbClient: client,
+        });
+        expect(status.map(({ name }) => name)).toEqual([first, second]);
+      }
+    );
 
     it('keeps dry runs read-only and restores the caller setting', async () => {
       const setting = await autocommit();

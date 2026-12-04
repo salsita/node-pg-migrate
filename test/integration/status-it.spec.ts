@@ -179,7 +179,10 @@ describe.each(PG_VERSIONS)(
         await client.query('BEGIN');
         await client.query("SET LOCAL TIME ZONE 'UTC'");
         await client.query(
-          "UPDATE pgmigrations SET run_on = TIMESTAMP '2026-10-22 12:34:56.789999'"
+          `UPDATE pgmigrations SET run_on = CASE name
+             WHEN '001_first' THEN TIMESTAMP '2026-10-22 12:34:56.789999'
+             WHEN '002_next' THEN TIMESTAMP '2026-10-22 12:34:55.789999'
+           END`
         );
         await rm(join(dir, '002_next.cjs'));
         const parsers = oids.map((oid) => ({
@@ -202,7 +205,7 @@ describe.each(PG_VERSIONS)(
             {
               name: '002_next',
               status: 'missing',
-              runOn: new Date('2026-10-22T12:34:56.789Z'),
+              runOn: new Date('2026-10-22T12:34:55.789Z'),
             },
           ]);
           expect(migrations[0].runOn).toBeInstanceOf(Date);
@@ -332,7 +335,7 @@ process.on('exit', () => { for (const [oid, parser] of parsers) pg.types.setType
     it('succeeds with --exit-code when all migrations are applied and includes their dates', async () => {
       await runner({ ...options(), direction: 'up', fake: true });
       const { rows } = await client.query<{ name: string; epoch: string }>(
-        "SELECT name, extract(epoch FROM run_on AT TIME ZONE current_setting('TimeZone')) AS epoch FROM pgmigrations ORDER BY run_on, id"
+        "SELECT name, extract(epoch FROM run_on AT TIME ZONE current_setting('TimeZone')) AS epoch FROM pgmigrations ORDER BY id"
       );
       const { stdout } = await status('--json', '--exit-code');
       expect(JSON.parse(stdout)).toEqual(

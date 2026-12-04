@@ -49,6 +49,15 @@ that reads this option and passes it to an API accepting `MigrationDirection` (`
 
 ### Breaking changes
 
+#### Applied migration history order
+
+Applied migrations with sequence-backed PostgreSQL IDs are now ordered by `id`.
+If the IDs and `run_on` timestamps are in different orders, the change can affect
+order checking, which migrations rollback and redo select, and the order shown
+in status. Verify that IDs reflect application order in imported or edited
+histories before relying on automatic rollback selection. CockroachDB histories
+continue to use `run_on`, then `id`.
+
 #### PostgreSQL 14 is no longer supported
 
 PostgreSQL 14 reached end of life in November 2026. `v10` requires
