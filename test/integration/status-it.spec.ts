@@ -432,31 +432,61 @@ process.on('exit', () => { for (const [oid, parser] of parsers) pg.types.setType
       expect(stdout).toContain('pending  002_next');
     });
 
-    it('can inspect using a SELECT-only role and fails clearly without SELECT permission', async () => {
-      await runner({ ...options(), direction: 'up', count: 1 });
-      await client.query('CREATE ROLE status_reader');
-      await client.query('GRANT USAGE ON SCHEMA public TO status_reader');
-      await client.query('GRANT SELECT ON pgmigrations TO status_reader');
-      await client.query('SET ROLE status_reader');
-      try {
-        await expect(getMigrationStatus(options())).resolves.toEqual([
-          { name: '001_first', status: 'applied', runOn: expect.any(Date) },
-          { name: '002_next', status: 'pending' },
-        ]);
-      } finally {
-        await client.query('RESET ROLE');
+    it.each([
+      {
+        object: 'pg_sequence',
+        revoke: 'REVOKE SELECT ON pg_catalog.pg_sequence FROM PUBLIC',
+      },
+      {
+        object: 'pg_get_expr',
+        revoke:
+          'REVOKE EXECUTE ON FUNCTION pg_catalog.pg_get_expr(pg_node_tree, oid) FROM PUBLIC',
+      },
+    ])(
+      'can inspect using a SELECT-only role without access to $object',
+      async ({ revoke }) => {
+        await runner({ ...options(), direction: 'up', fake: true });
+        await client.query(`
+        UPDATE pgmigrations AS later
+        SET run_on = earlier.run_on - INTERVAL '1 microsecond'
+        FROM pgmigrations AS earlier
+        WHERE earlier.name = '001_first' AND later.name = '002_next'
+      `);
+        await client.query('BEGIN');
+        try {
+          await client.query('CREATE ROLE status_reader');
+          await client.query('GRANT USAGE ON SCHEMA public TO status_reader');
+          await client.query('GRANT SELECT ON pgmigrations TO status_reader');
+          await client.query('SET LOCAL ROLE status_reader');
+          await expect(getMigrationStatus(options())).resolves.toEqual([
+            { name: '001_first', status: 'applied', runOn: expect.any(Date) },
+            { name: '002_next', status: 'applied', runOn: expect.any(Date) },
+          ]);
+          await client.query('RESET ROLE');
+
+          await client.query(revoke);
+          await client.query('SET LOCAL ROLE status_reader');
+          const status = await getMigrationStatus(options());
+          expect(status.map(({ name }) => name)).toEqual([
+            '002_next',
+            '001_first',
+          ]);
+          const result = await client.query('SELECT 1 AS usable');
+          expect(result.rows).toEqual([{ usable: 1 }]);
+          await client.query('RESET ROLE');
+
+          await client.query(
+            'REVOKE SELECT ON pgmigrations FROM status_reader'
+          );
+          await client.query('SET LOCAL ROLE status_reader');
+          await expect(getMigrationStatus(options())).rejects.toThrow(
+            'permission denied'
+          );
+        } finally {
+          await client.query('ROLLBACK');
+        }
       }
-      await client.query('REVOKE SELECT ON pgmigrations FROM status_reader');
-      await client.query('SET ROLE status_reader');
-      try {
-        await expect(getMigrationStatus(options())).rejects.toThrow(
-          'permission denied'
-        );
-      } finally {
-        await client.query('RESET ROLE');
-        await client.query('DROP OWNED BY status_reader');
-      }
-    });
+    );
 
     it('preserves an external transaction and its search_path', async () => {
       await runner({ ...options(), direction: 'up', count: 1 });
