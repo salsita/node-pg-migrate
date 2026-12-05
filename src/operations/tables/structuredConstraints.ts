@@ -315,11 +315,17 @@ export function createConstraintRenderer(
   }
 
   function render(
-    definition: Definition,
+    input: Definition,
     context: ConstraintContext
   ): RenderedConstraint {
-    if (!isRecord(definition)) {
+    if (!isRecord(input)) {
       throw new TypeError('Expected a structured constraint object');
+    }
+    const definition = { ...input };
+    for (const [key, value] of Object.entries(definition)) {
+      if (value === undefined) {
+        Reflect.deleteProperty(definition, key);
+      }
     }
     const type = constraintType(definition);
     if ('usingIndex' in definition && context !== 'addConstraint') {

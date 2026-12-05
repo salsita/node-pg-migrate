@@ -12,6 +12,36 @@ import {
 } from '../../presetMigrationOptions';
 
 describe('structured constraints', () => {
+  it('treats undefined optional fields as omitted without changing the definition', () => {
+    const byColumns = Object.freeze({
+      type: 'UNIQUE',
+      columns: 'id',
+      usingIndex: undefined,
+      check: undefined,
+    } as const);
+    const add = addConstraint(options1);
+    expect(
+      createTable(options1)(
+        'items',
+        { id: 'integer' },
+        { constraints: [byColumns] }
+      )
+    ).toContain('CONSTRAINT "items_uniq_id" UNIQUE ("id")');
+    expect(add('items', byColumns)).toContain('UNIQUE ("id")');
+    expect(add.reverse('items', byColumns)).toContain(
+      'DROP CONSTRAINT "items_uniq_id"'
+    );
+    expect(
+      add('items', {
+        type: 'UNIQUE',
+        usingIndex: 'existing_idx',
+        columns: undefined,
+        index: undefined,
+      })
+    ).toContain('UNIQUE USING INDEX "existing_idx"');
+    expect(byColumns).toHaveProperty('usingIndex', undefined);
+  });
+
   it('creates and comments a primary key without a positional name', () => {
     expect(
       createTable(options1)(

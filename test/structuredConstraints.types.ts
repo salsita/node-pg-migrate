@@ -12,6 +12,7 @@ import type {
   MigrationBuilderActions,
   MigrationMap,
   Reference,
+  RunnerOptionMigrations,
   TableConstraint,
   TableOptions,
   TableOptionsInput,
@@ -25,8 +26,10 @@ export function checkConstraintTypes(
   table: TableOptions,
   migration: Migration,
   actions: MigrationBuilderActions,
+  options: RunnerOptionMigrations,
   constraint: ConstraintOptions | string
 ): MigrationMap<ColumnDefinitionsInput> {
+  const legacyMap: MigrationMap = options.migrations;
   const metadata: Array<ColumnDefinitions | undefined> = [
     migration.typeShorthands,
     actions.shorthands,
@@ -57,6 +60,7 @@ export function checkConstraintTypes(
     id: { type: 'integer', primaryKey: { name: 'accounts_pk' } },
   };
   const modules: MigrationMap<ColumnDefinitionsInput> = {
+    ...legacyMap,
     '1000000000000_create_accounts': {
       shorthands: newColumns,
       up: (builder) => {

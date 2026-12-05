@@ -249,11 +249,10 @@ export type RunnerOptionDirectory = RunnerOptionConfig &
   MigrationLoaderConfig &
   (RunnerOptionClient | RunnerOptionUrl) & { migrations?: never };
 
-export type RunnerOptionMigrations = Omit<
-  RunnerOptionConfig,
-  'dir' | 'useGlob' | 'ignorePattern'
-> & {
-  migrations: MigrationMap<ColumnDefinitionsInput>;
+export type RunnerOptionMigrations<
+  TShorthands extends ColumnDefinitionsInput = ColumnDefinitions,
+> = Omit<RunnerOptionConfig, 'dir' | 'useGlob' | 'ignorePattern'> & {
+  migrations: MigrationMap<TShorthands>;
   dir?: never;
   useGlob?: never;
   ignorePattern?: never;
@@ -261,7 +260,11 @@ export type RunnerOptionMigrations = Omit<
   tsconfigPaths?: never;
 } & (RunnerOptionClient | RunnerOptionUrl);
 
-export type RunnerOption = RunnerOptionDirectory | RunnerOptionMigrations;
+export type RunnerOption<
+  TShorthands extends ColumnDefinitionsInput = ColumnDefinitions,
+> = RunnerOptionDirectory | RunnerOptionMigrations<TShorthands>;
+
+type RunnerInput = RunnerOption<ColumnDefinitionsInput>;
 
 type MigrationStatusOptionKeys =
   | 'dir'
@@ -279,9 +282,11 @@ type MigrationStatusOptionKeys =
   | 'verbose';
 
 /** Connection, history location and migration source used to inspect status. */
-export type MigrationStatusOptions = (
+export type MigrationStatusOptions<
+  TShorthands extends ColumnDefinitionsInput = ColumnDefinitions,
+> = (
   | Pick<RunnerOptionDirectory, MigrationStatusOptionKeys>
-  | Pick<RunnerOptionMigrations, MigrationStatusOptionKeys>
+  | Pick<RunnerOptionMigrations<TShorthands>, MigrationStatusOptionKeys>
 ) &
   (RunnerOptionClient | RunnerOptionUrl);
 
@@ -365,7 +370,7 @@ function isMigrationMap(
   return prototype === Object.prototype || prototype === null;
 }
 
-function validateMigrationSource(options: RunnerOption, logger: Logger): void {
+function validateMigrationSource(options: RunnerInput, logger: Logger): void {
   const hasDirectory = options.dir !== undefined;
   const hasMigrations = options.migrations !== undefined;
 
@@ -442,7 +447,7 @@ async function loadMemoryMigrationUnits(
 
 export async function loadMigrations(
   db: DBConnection,
-  options: RunnerOption,
+  options: RunnerInput,
   logger: Logger
 ): Promise<Migration[]> {
   try {
@@ -652,7 +657,7 @@ async function createSchemas(
 
 async function useSchemas(
   db: DBConnection,
-  options: RunnerOption,
+  options: RunnerInput,
   dryRun: boolean,
   logger: Logger
 ): Promise<void> {
@@ -711,7 +716,7 @@ const LISTED_RELATION_KINDS = "c.relkind IN ('r', 'p', 'v', 'f')";
  * The run's own migrations table, as `information_schema.tables` would list it.
  */
 function ownMigrationsTable(
-  options: RunnerOption,
+  options: RunnerInput,
   { bind }: QueryParameters
 ): string {
   return relationsNamed(
@@ -730,7 +735,7 @@ function ownMigrationsTable(
  */
 async function migrationsTableExists(
   db: DBConnection,
-  options: RunnerOption
+  options: RunnerInput
 ): Promise<boolean> {
   const parameters = queryParameters();
   const migrationTables = await db.select(
@@ -743,7 +748,7 @@ async function migrationsTableExists(
 
 async function ensureMigrationsTable(
   db: DBConnection,
-  options: RunnerOption,
+  options: RunnerInput,
   hasMigrationsTable: boolean
 ): Promise<void> {
   try {
@@ -775,7 +780,7 @@ async function ensureMigrationsTable(
 
 async function getRunMigrations(
   db: DBConnection,
-  options: RunnerOption
+  options: RunnerInput
 ): Promise<string[]> {
   return db.column(
     nameColumn,
@@ -786,7 +791,7 @@ async function getRunMigrations(
 /**
  * Whether the user pointed the run at a schema, rather than it falling back to the default.
  */
-function isSchemaChosen(options: RunnerOption): boolean {
+function isSchemaChosen(options: RunnerInput): boolean {
   return !options.schemaIsDefault && toArray(options.schema).some(Boolean);
 }
 
@@ -813,7 +818,7 @@ const MIGRATIONS_TABLE_COLUMNS = [idColumn, nameColumn, runOnColumn];
  */
 async function recordsMigrations(
   db: DBConnection,
-  options: RunnerOption,
+  options: RunnerInput,
   schema: string
 ): Promise<boolean> {
   const rows = await db.select(
@@ -836,7 +841,7 @@ async function recordsMigrations(
  */
 async function findHistoryElsewhere(
   db: DBConnection,
-  options: RunnerOption
+  options: RunnerInput
 ): Promise<MigrationsTableLocation | undefined> {
   if (options.migrationsSchema !== undefined) {
     return undefined;
@@ -889,7 +894,7 @@ async function findHistoryElsewhere(
  * history found elsewhere - or start a new one on purpose.
  */
 function describeHistoryElsewhere(
-  options: RunnerOption,
+  options: RunnerInput,
   history: MigrationsTableLocation,
   hasMigrationsTable: boolean,
   purpose: 'run' | 'status'
@@ -926,7 +931,7 @@ interface MigrationHistory {
  */
 async function readMigrationHistory(
   db: DBConnection,
-  options: RunnerOption,
+  options: RunnerInput,
   purpose: 'run' | 'status'
 ): Promise<MigrationHistory> {
   const hasMigrationsTable = await migrationsTableExists(db, options);
@@ -965,7 +970,7 @@ async function readMigrationHistory(
  */
 async function readHistoryAndMigrations(
   db: DBConnection,
-  options: RunnerOption,
+  options: RunnerInput,
   logger: Logger,
   purpose: 'run' | 'status' = 'run'
 ): Promise<[MigrationHistory, Migration[]]> {
@@ -986,7 +991,7 @@ async function readHistoryAndMigrations(
 }
 
 function getMigrationsToRun(
-  options: RunnerOption,
+  options: RunnerInput,
   runNames: string[],
   migrations: Migration[]
 ): Migration[] {
@@ -1076,7 +1081,7 @@ function hasSqlState(error: unknown, code: string): boolean {
   );
 }
 
-function getLogger(options: RunnerOption): Logger {
+function getLogger(options: RunnerInput): Logger {
   const { log, logger, verbose } = options;
 
   let loggerObject: Logger = console;
@@ -1102,7 +1107,7 @@ function getLogger(options: RunnerOption): Logger {
       };
 }
 
-function getDatabase(options: RunnerOption, logger: Logger): DBConnection {
+function getDatabase(options: RunnerInput, logger: Logger): DBConnection {
   const dbClient = 'dbClient' in options ? options.dbClient : undefined;
   const databaseUrl =
     'databaseUrl' in options ? options.databaseUrl : undefined;
@@ -1135,9 +1140,9 @@ function getDatabase(options: RunnerOption, logger: Logger): DBConnection {
  * Loaders (including module imports and in-memory factories) still run to identify migrations.
  */
 export async function getMigrationStatus(
-  options: MigrationStatusOptions
+  options: MigrationStatusOptions<ColumnDefinitionsInput>
 ): Promise<MigrationStatus[]> {
-  const runnerOptions: RunnerOption = { ...options, direction: 'up' };
+  const runnerOptions: RunnerInput = { ...options, direction: 'up' };
   const logger = getLogger(runnerOptions);
   const db = getDatabase(runnerOptions, logger);
 
@@ -1169,7 +1174,7 @@ export async function getMigrationStatus(
   }
 }
 
-export async function runner(options: RunnerOption): Promise<RunMigration[]> {
+export async function runner(options: RunnerInput): Promise<RunMigration[]> {
   const logger = getLogger(options);
   const db = getDatabase(options, logger);
   const dbClient = 'dbClient' in options ? options.dbClient : undefined;
@@ -1277,7 +1282,7 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
 
       if (options.direction === 'redo') {
         // Keep the history location even if reverting emptied its table.
-        const upOptions: RunnerOption = {
+        const upOptions: RunnerInput = {
           ...options,
           direction: 'up',
           count: Number.POSITIVE_INFINITY,

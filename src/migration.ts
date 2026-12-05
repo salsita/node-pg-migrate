@@ -292,7 +292,7 @@ export class Migration<
 
   public down?: false | MigrationAction;
 
-  public readonly options: RunnerOption;
+  public readonly options: RunnerOption<TShorthands>;
 
   public readonly typeShorthands?: TShorthands;
 
@@ -302,7 +302,7 @@ export class Migration<
     db: DBConnection,
     migrationPath: string,
     { up, down }: MigrationBuilderActions<ColumnDefinitionsInput>,
-    options: RunnerOption,
+    options: RunnerOption<TShorthands>,
     typeShorthands?: TShorthands,
     logger: Logger = console
   ) {
