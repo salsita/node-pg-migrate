@@ -135,6 +135,7 @@ You can print the installed version with `node-pg-migrate --version` (alias `-i`
 | `node-pg-migrate redo`                    |                              reverts the last migration, then applies pending migrations.                               |
 | `node-pg-migrate redo {N}`                |                             reverts the last N migrations, then applies pending migrations.                             |
 | `node-pg-migrate status`                  |         lists applied and pending migrations, including applied migrations missing from the configured source.          |
+| `node-pg-migrate rehash`                  |                        accepts the current up SQL as the reference for every applied migration.                         |
 
 `redo` uses one connection and advisory lock for both phases. On PostgreSQL, with the default
 `--single-transaction`, it commits only after both phases succeed. If reapplying a migration
@@ -166,6 +167,106 @@ Outside dry runs, `--no-single-transaction` leaves `autocommit_before_ddl` uncha
 When enabled (the [v25 default](https://www.cockroachlabs.com/docs/v25.3/session-variables)),
 DDL commits the preceding transaction before executing, even inside a migration's own
 transaction; a failed run can retain changes and history updates.
+
+## Migration integrity
+
+Enable `--check-integrity` on each deployment to detect changes to the SQL generated
+by migrations already recorded in history. For example, after editing a helper used
+by an applied migration, the next checked run stops before applying pending SQL.
+
+```sh
+node-pg-migrate up --check-integrity
+node-pg-migrate up 0 --check-integrity
+```
+
+The first command checks history, applies pending migrations, and stores a hash
+with each new history row. The second checks history with zero pending migrations
+selected. To enable checking in your CLI configuration, set `"check-integrity": true`.
+
+### Adopting or replacing the baseline
+
+For a database with existing migrations, first restore or review the migration files,
+helpers and dependency versions you intend to trust. A row recorded without checking
+has no baseline. A normal checked run reports that separately from a changed or
+unrecognized hash and stops.
+
+```sh
+node-pg-migrate rehash --dry-run
+node-pg-migrate rehash
+node-pg-migrate up --check-integrity
+```
+
+The preview lists the applied migrations whose SQL would be accepted. Run `rehash`
+when you intend to trust the current generated SQL for **every** applied migration.
+The same command initializes missing hashes and replaces existing ones. It generates
+up SQL, preserves the history IDs, names and application times, and leaves pending
+migrations pending. Acceptance records your choice today. For a historical
+row, the SQL actually executed in the past cannot be recovered from that choice.
+An empty history has no hashes to regenerate. When adding hashing to an existing
+table, `rehash` adds the nullable `migration_hash` column before updating hashes
+in one statement. If that update fails, the column can remain and all previous
+hash values are preserved.
+
+### What a hash covers
+
+Each hash covers the ordered array of SQL commands queued by the `up` action, using
+SHA-256 over its UTF-8 JSON encoding. Separate commands remain distinct even if
+joining their text would produce the same string. The history column `migration_hash` stores the
+format version (`v1`), algorithm (`sha256`), SQL rendering style (`compact` or
+`pretty`) and hexadecimal digest. The runner uses the stored style when checking
+that migration, so changing `--pretty` alone passes verification.
+
+The inputs are the SQL strings produced by the builder, including quoted identifiers,
+string literals, comments and dollar-quoted bodies. A whitespace edit in raw SQL can
+therefore change its hash. Transaction wrappers, history updates and application times
+are outside the digest. On a checked application, the runner hashes and executes
+the same prepared commands.
+
+### Writing migrations for integrity checks
+
+The runner calls the applied migration's `up` action again to collect its SQL. It
+does not replay the queued statements. Use deterministic actions, helpers, factories
+and loaders. For example, queue `pgm.sql('UPDATE jobs SET started_at = now()')`
+to evaluate the time when the statement runs. Embedding `new Date()` in the SQL
+from JavaScript would change the command on later checks.
+
+Direct queries via `pgm.db.query()` and `pgm.db.select()` are rejected during checked
+generation, including reads. JavaScript still runs with the permissions of your
+process. File or network access, external database clients and other side effects
+in migration modules, factories, loaders or actions remain your responsibility.
+The CLI supports JS/TS and single-file SQL migrations. The programmatic API also
+supports [grouped SQL](migration-loading-strategies) through its
+`migrationLoaderStrategies` option and [in-memory migration maps](api#in-memory-migrations).
+The same checks apply to their generated SQL.
+
+The CLI starts a new process on each invocation. In a long-lived application the
+built-in loader reloads transformed JS/TS on checked runs, while Node can cache
+natively loaded modules such as `.cjs`, `.mjs` and their dependencies. After
+editing a natively cached module, start a fresh process to verify the change.
+With an in-memory map or custom loader, provide the current actions and helpers.
+
+### Execution modes
+
+- `up`, `down` and `redo` verify **every recorded up migration** before their
+  selected work. For `redo` this includes the migration about to be reverted.
+  A change confined to a `down` action is outside the hash.
+- Count, name and timestamp selection affect the work to perform after checking.
+  The configured source must provide a unique definition for each recorded name.
+  A removed or ignored applied migration prevents both verification and rehashing.
+- Checked `--fake` records the generated up hash when marking a migration applied.
+  It skips the queued SQL, so the row establishes a baseline without attesting
+  that the database executed the migration.
+- `--dry-run` checks the current hashes, takes no advisory lock, and writes no
+  schema, data or history. `rehash --dry-run` previews acceptance even when the
+  stored hashes are missing or differ.
+- Checked runs use the configured advisory lock. With `--no-lock`, serialize
+  concurrent deployments yourself. The history row and its hash are recorded
+  together. The usual transaction guarantees apply, including the limits of
+  `pgm.noTransaction()`, `--no-single-transaction` and CockroachDB described above.
+
+Checking is opt-in. Existing databases can continue to run migrations with their
+original history table. The [status command](#migration-status) reports recorded
+names and dates without regenerating SQL.
 
 ## Migration Status
 
@@ -244,7 +345,7 @@ than by `node-pg-migrate` itself:
 - no [advisory lock](#configuration) is taken, so a dry run can never block a deployment;
 - a statement a migration issues itself - `pgm.db.query(...)` - is refused by the server.
 
-Reading the database still works, so `pgm.db.select(...)` inside a migration behaves as
+On a dry run without integrity checking, reading the database still works, so `pgm.db.select(...)` inside a migration behaves as
 usual.
 
 `redo --dry-run` prints the selected `down` migrations followed by the pending `up`
@@ -340,14 +441,15 @@ apply to the `up`, `down` and `redo` commands:
 | `template-file-name`        |         | `undefined`                     | Utilize a custom migration template file with language inferred from its extension. The file should export the up method, accepting a MigrationBuilder instance.                                                                                                                        |
 | `envPath`                   |         | `same level where it's invoked` | Retrieve the path to a .env file. This feature proves handy when dealing with nested projects or when referencing a global .env file.                                                                                                                                                   |
 | `timestamp`                 |         | `false`                         | Treats number argument to up/down migration as timestamp (running up migrations less or equal to timestamp or down migrations greater or equal to timestamp)                                                                                                                            |
+| `check-integrity`           |         | `false`                         | Verify the generated up SQL of every applied migration. See [Migration integrity](#migration-integrity).                                                                                                                                                                                |
 | `check-order`               |         | `true`                          | Check order of migrations before running them, to switch it off supply `--no-check-order`                                                                                                                                                                                               |
 | `single-transaction`        |         | `true`                          | Runs migrations in a shared transaction, including both phases of `redo`; to switch it off supply `--no-single-transaction`. See the transaction limitations above                                                                                                                      |
-| `no-lock`                   |         | `false`                         | Disables locking mechanism and checks                                                                                                                                                                                                                                                   |
+| `no-lock`                   |         | `false`                         | Run without acquiring the migration advisory lock.                                                                                                                                                                                                                                      |
 | `advisory-lock-mode`        |         | `fail`                          | Specify behavior when the migration advisory lock is already held by another process (`fail`, `wait`)                                                                                                                                                                                   |
 | `fake`                      |         | `false`                         | Mark migrations as run without actually performing them, (use with caution!)                                                                                                                                                                                                            |
 | `dry-run`                   |         | `false`                         | Print the SQL that would run without applying anything, [see](#dry-runs)                                                                                                                                                                                                                |
 | `decamelize`                |         | `false`                         | Runs `decamelize` on table/column/etc. names used in migrations (not on `migrations-table`, `migrations-schema` or `schema`)                                                                                                                                                            |
-| `pretty`                    |         | `false`                         | Formats the generated SQL statements with linebreaks and indentation, to switch it on supply `--pretty` (omit or use `--no-pretty` for single-line statements)                                                                                                                          |
+| `pretty`                    |         | `false`                         | Format generated SQL with line breaks and indentation. Omit for compact output.                                                                                                                                                                                                         |
 | `verbose`                   |         | `true`                          | Print all debug messages like DB queries run, to switch it off supply `--no-verbose`                                                                                                                                                                                                    |
 | `reject-unauthorized`       |         | `undefined`                     | Sets SSL `rejectUnauthorized` on an explicit SSL object; has no effect when TLS URL parameters replace that object. Prefer configuring a [trusted CA](#tls-with-a-trusted-certificate-authority)                                                                                        |
 | `tsconfig-paths`            |         | `false`                         | Enable [`jiti`](https://github.com/unjs/jiti) tsconfig paths resolution when loading TS/JS migration files. Pass `true` to auto-discover the nearest `tsconfig.json`, or a path to a specific `tsconfig.json` (e.g. `--tsconfig-paths ./tsconfig.json`)                                 |
@@ -387,6 +489,7 @@ Other available options are:
   "ignore-pattern": "/SKIP$/",
   "template-file-name": "templates/new-migration.js",
   "check-order": true,
+  "check-integrity": false,
   "verbose": true,
   "decamelize": false,
   "pretty": false,

@@ -4,6 +4,7 @@ import { PG_MIGRATE_LOCK_ID } from 'node-pg-migrate';
 import type { FilenameFormat } from '../migration';
 import {
   advisoryLockModeArg,
+  checkIntegrityArg,
   checkOrderArg,
   configFileArg,
   configValueArg,
@@ -65,6 +66,7 @@ export interface CliOptions {
   createSchema?: boolean;
   migrationsSchema?: string;
   createMigrationsSchema?: boolean;
+  checkIntegrity?: boolean;
   checkOrder?: boolean;
   verbose?: boolean;
   ignorePattern?: string;
@@ -251,6 +253,56 @@ export function addStatusOptions(command: Command): Command {
   return addConfigOptions(command);
 }
 
+/** Rendering and advisory lock options used when running migrations or accepting hashes. */
+function addSqlAndLockOptions(command: Command): Command {
+  return command
+    .addOption(
+      new Option(
+        `--${decamelizeArg}`,
+        'Runs decamelize on table/columns/etc names'
+      )
+    )
+    .addOption(
+      new Option(
+        `--${prettyArg}`,
+        'Format generated SQL statements with line breaks and indentation'
+      )
+    )
+    .addOption(
+      new Option(
+        `--no-${lockArg}`,
+        'Run without acquiring the migration advisory lock'
+      )
+    )
+    .addOption(
+      new Option(
+        `--${lockValueArg} <${lockValueArg}>`,
+        'The value to use for the lock'
+      )
+        .default(PG_MIGRATE_LOCK_ID)
+        .argParser(Number)
+    )
+    .addOption(
+      new Option(
+        `--${advisoryLockModeArg} <${advisoryLockModeArg}>`,
+        'Controls behavior when the migration advisory lock is already held by another process. Use "fail" to throw immediately or "wait" to block until the lock becomes available'
+      )
+        .choices(['fail', 'wait'])
+        .default('fail')
+    );
+}
+
+/** Options for accepting the generated up SQL of every migration in history. */
+export function addRehashOptions(command: Command): Command {
+  addConnectionOptions(command).addOption(
+    new Option(
+      `--${dryRunArg}`,
+      'List the applied migrations whose current SQL would be accepted without saving hashes'
+    ).default(false)
+  );
+  return addConfigOptions(addSqlAndLockOptions(command));
+}
+
 /** Options relevant to the migration actions (`up`, `down`, `redo`). */
 export function addRunnerOptions(command: Command): Command {
   addConnectionOptions(command)
@@ -268,20 +320,14 @@ export function addRunnerOptions(command: Command): Command {
     )
     .addOption(
       new Option(
+        `--${checkIntegrityArg}`,
+        'Verify the generated up SQL of every applied migration before migrating'
+      )
+    )
+    .addOption(
+      new Option(
         `--no-${checkOrderArg}`,
         'Check order of migrations before running them'
-      )
-    )
-    .addOption(
-      new Option(
-        `--${decamelizeArg}`,
-        'Runs decamelize on table/columns/etc names'
-      )
-    )
-    .addOption(
-      new Option(
-        `--${prettyArg}`,
-        'Formats the generated SQL statements with linebreaks and indentation (use `--no-pretty` or omit for single-line statements)'
       )
     )
     .addOption(
@@ -301,32 +347,10 @@ export function addRunnerOptions(command: Command): Command {
     )
     .addOption(
       new Option(
-        `--no-${lockArg}`,
-        'When false, disables locking mechanism and checks'
-      )
-    )
-    .addOption(
-      new Option(
-        `--${lockValueArg} <${lockValueArg}>`,
-        'The value to use for the lock'
-      )
-        .default(PG_MIGRATE_LOCK_ID)
-        .argParser(Number)
-    )
-    .addOption(
-      new Option(
         `--${timestampArg}`,
         'Treats number argument to up/down migration as timestamp'
       ).default(false)
-    )
-    .addOption(
-      new Option(
-        `--${advisoryLockModeArg} <${advisoryLockModeArg}>`,
-        'Controls behavior when the migration advisory lock is already held by another process. Use "fail" to throw immediately or "wait" to block until the lock becomes available'
-      )
-        .choices(['fail', 'wait'])
-        .default('fail')
     );
 
-  return addConfigOptions(command);
+  return addConfigOptions(addSqlAndLockOptions(command));
 }

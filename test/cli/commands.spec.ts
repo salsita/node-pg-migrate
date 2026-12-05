@@ -227,6 +227,24 @@ describe('cli', () => {
       });
     });
 
+    it('delegates rehash and reports acceptance', async () => {
+      await runMigration('rehash', [], {
+        databaseUrlVar: 'DATABASE_URL',
+        lock: true,
+      });
+      await vi.waitFor(() => {
+        expect(console.log).toHaveBeenCalledWith('Migration hashes accepted.');
+      });
+      expect(runnerMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          direction: 'rehash',
+          noLock: false,
+          count: undefined,
+          file: undefined,
+        })
+      );
+    });
+
     describe('redo', () => {
       it.each([
         { given: {} },
@@ -283,6 +301,7 @@ describe('cli', () => {
           await runMigration('redo', positional, {
             databaseUrlVar: 'DATABASE_URL',
             singleTransaction: true,
+            checkIntegrity: true,
             fake: true,
             dryRun: true,
             lock: true,
@@ -297,6 +316,7 @@ describe('cli', () => {
             expect.objectContaining({
               direction: 'redo',
               singleTransaction: true,
+              checkIntegrity: true,
               fake: true,
               dryRun: true,
               noLock: false,
