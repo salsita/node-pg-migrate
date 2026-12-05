@@ -39,6 +39,35 @@ async function writeMigrationFile(
 }
 
 describe('loadMigrationUnits', () => {
+  it('reloads a TypeScript migration and its imported helper for integrity checks', async () => {
+    await withTempDir(async (dir) => {
+      const helper = await writeMigrationFile(
+        dir,
+        'helper.ts',
+        "export const value: string = 'first';"
+      );
+      const source = (statement: string) =>
+        `import { value } from './helper.ts';
+         export const up = (pgm) => pgm.sql(${JSON.stringify(statement)} + value);`;
+      const path = await writeMigrationFile(dir, '001_check.ts', source('A'));
+      const sql = vi.fn();
+      const run = async (reload: boolean) => {
+        const [unit] = await loadMigrationUnits({}, [path], reload);
+        if (unit.actions.up) {
+          await unit.actions.up({ sql } as unknown as MigrationBuilder);
+        }
+      };
+
+      await run(false);
+      await writeFile(helper, "export const value: string = 'second';");
+      await run(true);
+      await writeFile(path, source('B'));
+      await run(true);
+
+      expect(sql.mock.calls).toEqual([['Afirst'], ['Asecond'], ['Bsecond']]);
+    });
+  });
+
   it.each(['default', 'legacySql', 'sql'] as const)(
     'honors the file directive with the %s SQL loader',
     async (loader) => {

@@ -6,6 +6,7 @@ import { runCreate, runMigration, runStatus } from './commands';
 import type { CliOptions } from './options';
 import {
   addCreateOptions,
+  addRehashOptions,
   addRunnerOptions,
   addStatusOptions,
 } from './options';
@@ -51,6 +52,14 @@ addStatusOptions(
     .command('status')
     .description('List applied, pending and missing migrations')
 ).action((options: CliOptions) => runStatus(options));
+
+addRehashOptions(
+  program
+    .command('rehash')
+    .description(
+      'Accept the current up SQL as the baseline for every applied migration'
+    )
+).action((options: CliOptions) => runMigration('rehash', [], options));
 
 // `up` / `down` — run pending migrations in the given direction.
 for (const direction of ['up', 'down'] as const) {

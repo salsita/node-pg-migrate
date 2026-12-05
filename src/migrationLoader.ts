@@ -416,20 +416,24 @@ function getDefaultStrategies(
 /**
  * Resolves the default (non-SQL) migration loader for a given configuration.
  *
- * When {@link MigrationLoaderConfig.tsconfigPaths} is enabled, a dedicated jiti
- * instance is created so that TypeScript path aliases are resolved; otherwise the
- * shared default loader (bound to the shared {@link jiti} instance) is reused.
- *
- * @param config - The Runner configuration object.
- * @returns The default migration loader.
+ * Integrity checks need the current actions and their imported helpers. Use a
+ * dedicated instance to bypass jiti's runtime cache without changing the
+ * process-wide loader. Modules loaded natively still follow Node's cache.
  */
-function resolveDefaultLoader(config: MigrationLoaderConfig): MigrationLoader {
-  if (config.tsconfigPaths === undefined || config.tsconfigPaths === false) {
+function resolveDefaultLoader(
+  config: MigrationLoaderConfig,
+  reload: boolean
+): MigrationLoader {
+  if (
+    !reload &&
+    (config.tsconfigPaths === undefined || config.tsconfigPaths === false)
+  ) {
     return builtInLoaders.default;
   }
 
   const configuredJiti = createJiti(process.cwd(), {
     tsconfigPaths: config.tsconfigPaths,
+    ...(reload && { moduleCache: false, tryNative: false }),
   });
 
   return createDefaultMigrationLoader(configuredJiti);
@@ -505,14 +509,16 @@ function associatePathsToExtensions(
  * Loads the migration units from the file paths.
  * @param config - The migration loader configuration.
  * @param filePaths - List of files containing migrations.
+ * @param reload - Reload modules transformed by the built-in JavaScript/TypeScript loader.
  * @returns List of migration units, sorted according to the given file paths.
  */
 export async function loadMigrationUnits(
   config: MigrationLoaderConfig,
-  filePaths: string[]
+  filePaths: string[],
+  reload = false
 ): Promise<MigrationUnit[]> {
   const migrationUnits: MigrationUnit[] = [];
-  const defaultLoader = resolveDefaultLoader(config);
+  const defaultLoader = resolveDefaultLoader(config, reload);
   const filesByExtension = associatePathsToExtensions(filePaths);
   for (const [extension, filePaths] of filesByExtension) {
     const loader = resolveMigrationLoader(config, extension, defaultLoader);

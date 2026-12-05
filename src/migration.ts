@@ -1,9 +1,10 @@
 import { glob } from 'glob';
+import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { cwd } from 'node:process';
 import { fileURLToPath } from 'node:url';
-import type { DBConnection } from './db';
+import type { DB, DBConnection } from './db';
 import type { Logger } from './logger';
 import { MigrationBuilder } from './migrationBuilder';
 import type { ColumnDefinitions } from './operations/tables';
@@ -38,6 +39,40 @@ export type MigrationAction = (
   pgm: MigrationBuilder,
   run?: () => void
 ) => Promise<void> | void;
+
+export const migrationHashColumn = 'migration_hash';
+
+interface PreparedMigration {
+  readonly sqlSteps: ReadonlyArray<string>;
+  readonly useTransaction: boolean;
+}
+
+interface PreparedIntegrityUp extends PreparedMigration {
+  readonly hash: string;
+}
+
+export function isMigrationHash(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^v1:sha256:(compact|pretty):[0-9a-f]{64}$/.test(value)
+  );
+}
+
+async function collectSql(
+  action: MigrationAction,
+  pgm: MigrationBuilder
+): Promise<PreparedMigration> {
+  await (action.length === 2
+    ? new Promise<void>((resolve, reject) => {
+        // A callback migration can also reject a promise before it calls run().
+        void Promise.resolve(action(pgm, resolve)).catch(reject);
+      })
+    : action(pgm));
+  return {
+    sqlSteps: [...pgm.getSqlSteps()],
+    useTransaction: pgm.isUsingTransaction(),
+  };
+}
 
 export interface RunMigration {
   readonly path: string;
@@ -293,6 +328,8 @@ export class Migration implements RunMigration {
 
   public readonly logger: Logger;
 
+  #redoUp?: PreparedIntegrityUp;
+
   constructor(
     db: DBConnection,
     migrationPath: string,
@@ -320,7 +357,7 @@ export class Migration implements RunMigration {
     }
   }
 
-  _getMarkAsRun(direction: MigrationDirection): string {
+  _getMarkAsRun(direction: MigrationDirection, hash?: string): string {
     const fullTableName = getMigrationTableName(this.options);
 
     const name = escapeValue(this.name);
@@ -333,6 +370,9 @@ export class Migration implements RunMigration {
 
       case 'up': {
         this.logger.info(`### MIGRATION ${this.name} (UP) ###`);
+        if (hash !== undefined) {
+          return `INSERT INTO ${fullTableName} (name, run_on, ${migrationHashColumn}) VALUES (${name}, NOW(), ${escapeValue(hash)});`;
+        }
         return `INSERT INTO ${fullTableName} (name, run_on) VALUES (${name}, NOW());`;
       }
 
@@ -347,29 +387,28 @@ export class Migration implements RunMigration {
     pgm: MigrationBuilder,
     direction: MigrationDirection
   ): Promise<unknown> {
-    await (action.length === 2
-      ? new Promise<void>((resolve) => {
-          void action(pgm, resolve);
-        })
-      : action(pgm));
+    return this.applySteps(direction, await collectSql(action, pgm));
+  }
 
-    const sqlSteps = pgm.getSqlSteps();
-
-    sqlSteps.push(this._getMarkAsRun(direction));
-
+  private async applySteps(
+    direction: MigrationDirection,
+    plan: PreparedMigration,
+    hash?: string
+  ): Promise<unknown> {
+    const sqlSteps = [...plan.sqlSteps, this._getMarkAsRun(direction, hash)];
     const ownTransaction =
-      !this.options.singleTransaction && pgm.isUsingTransaction();
+      !this.options.singleTransaction && plan.useTransaction;
 
     if (ownTransaction) {
       // if not in singleTransaction mode we need to create our own transaction
       sqlSteps.unshift('BEGIN;');
       sqlSteps.push('COMMIT;');
-    } else if (this.options.singleTransaction && !pgm.isUsingTransaction()) {
+    } else if (this.options.singleTransaction && !plan.useTransaction) {
       // in singleTransaction mode we are already wrapped in a global transaction
       this.logger.warn('#> WARNING: Need to break single transaction! <');
       sqlSteps.unshift('COMMIT;');
       sqlSteps.push('BEGIN;');
-    } else if (!this.options.singleTransaction || !pgm.isUsingTransaction()) {
+    } else if (!this.options.singleTransaction || !plan.useTransaction) {
       this.logger.warn(
         '#> WARNING: This migration is not wrapped in a transaction! <'
       );
@@ -438,28 +477,111 @@ export class Migration implements RunMigration {
     return action;
   }
 
-  apply(direction: MigrationDirection): Promise<unknown> {
+  private createBuilder(
+    direction: MigrationDirection,
+    db: DB | (() => never),
+    pretty: boolean
+  ): MigrationBuilder {
     const pgm = new MigrationBuilder(
-      this.db,
+      db,
       this.typeShorthands,
       Boolean(this.options.decamelize),
       this.logger,
-      Boolean(this.options.pretty)
+      pretty
     );
-    const action = this._getAction(direction);
-
     if (this._isInferredDown(direction)) {
-      // automatically infer the down migration by running the up migration in reverse mode...
       pgm.enableReverseMode();
     }
+    return pgm;
+  }
 
-    return this._apply(action, pgm, direction);
+  private async prepareIntegrity(
+    action: MigrationAction,
+    direction: MigrationDirection,
+    pretty: boolean
+  ): Promise<PreparedMigration> {
+    let directAccess: Error | undefined;
+    const refuseDbAccess = (): never => {
+      directAccess = new Error(
+        `Migration ${this.name} used pgm.db during ${direction}. Integrity checking requires deterministic SQL queued through the migration builder.`
+      );
+      throw directAccess;
+    };
+    const pgm = this.createBuilder(direction, refuseDbAccess, pretty);
+    const plan = await collectSql(action, pgm);
+    // Catching the error inside the action cannot make this migration verifiable.
+    if (directAccess) {
+      throw directAccess;
+    }
+    return plan;
+  }
+
+  private async prepareUp(reference?: string): Promise<PreparedIntegrityUp> {
+    const pretty = isMigrationHash(reference)
+      ? reference.startsWith('v1:sha256:pretty:')
+      : Boolean(this.options.pretty);
+    const plan = await this.prepareIntegrity(
+      this._getAction('up'),
+      'up',
+      pretty
+    );
+    // JSON framing preserves the boundaries and exact contents of every queued command.
+    const digest = createHash('sha256')
+      .update(JSON.stringify(plan.sqlSteps))
+      .digest('hex');
+    return {
+      ...plan,
+      hash: `v1:sha256:${pretty ? 'pretty' : 'compact'}:${digest}`,
+    };
+  }
+
+  /** Hash up SQL without executing it. Redo reuses the exact verified commands. */
+  async prepareIntegrityUp(
+    reference?: string,
+    retainForRedo = false
+  ): Promise<string> {
+    this.#redoUp = undefined;
+    const plan = await this.prepareUp(reference);
+    if (retainForRedo) {
+      this.#redoUp = plan;
+    }
+    return plan.hash;
+  }
+
+  private async takePreparedUp(): Promise<PreparedIntegrityUp> {
+    const plan = this.#redoUp;
+    this.#redoUp = undefined;
+    return plan ?? this.prepareUp();
+  }
+
+  apply(direction: MigrationDirection): Promise<unknown> {
+    const action = this._getAction(direction);
+    const pretty = Boolean(this.options.pretty);
+    if (this.options.checkIntegrity) {
+      if (direction === 'up') {
+        return this.takePreparedUp().then((plan) =>
+          this.applySteps(direction, plan, plan.hash)
+        );
+      }
+      return this.prepareIntegrity(action, direction, pretty).then((plan) =>
+        this.applySteps(direction, plan)
+      );
+    }
+    return this._apply(
+      action,
+      this.createBuilder(direction, this.db, pretty),
+      direction
+    );
   }
 
   async markAsRun(direction: MigrationDirection): Promise<void> {
     // Validate the action so disabled/missing migrations fail like `apply`.
     this._getAction(direction);
-    const sql = this._getMarkAsRun(direction);
+    const hash =
+      this.options.checkIntegrity && direction === 'up'
+        ? (await this.takePreparedUp()).hash
+        : undefined;
+    const sql = this._getMarkAsRun(direction, hash);
 
     if (this.options.dryRun) {
       this.logger.info(`${sql}\n`);

@@ -1,7 +1,11 @@
 import { Command } from 'commander';
 import { describe, expect, it } from 'vitest';
 import type { CliOptions } from '../../src/cli/options';
-import { addRunnerOptions, addStatusOptions } from '../../src/cli/options';
+import {
+  addRehashOptions,
+  addRunnerOptions,
+  addStatusOptions,
+} from '../../src/cli/options';
 
 describe('CLI SSL verification options', () => {
   it.each([
@@ -36,6 +40,7 @@ describe('status options', () => {
   });
 
   it.each([
+    '--check-integrity',
     '--fake',
     '--dry-run',
     '--create-schema',
@@ -78,6 +83,30 @@ describe('runner options', () => {
       const command = addRunnerOptions(new Command()).exitOverride();
       command.configureOutput({ writeErr: () => {} });
       expect(() => command.parse([argument], { from: 'user' })).toThrow();
+    }
+  );
+});
+
+describe('rehash options', () => {
+  it('accepts a dry run and a custom history location', () => {
+    const command = addRehashOptions(new Command()).exitOverride();
+    command.parse(
+      ['--dry-run', '-t', 'history', '--migrations-schema', 'meta'],
+      { from: 'user' }
+    );
+    expect(command.opts<CliOptions>()).toMatchObject({
+      dryRun: true,
+      migrationsTable: 'history',
+      migrationsSchema: 'meta',
+    });
+  });
+
+  it.each(['--fake', '--timestamp', '1', '001_first'])(
+    'rejects a migration selection or execution argument: %s',
+    (arg) => {
+      const command = addRehashOptions(new Command()).exitOverride();
+      command.configureOutput({ writeErr: () => {} });
+      expect(() => command.parse([arg], { from: 'user' })).toThrow();
     }
   );
 });
