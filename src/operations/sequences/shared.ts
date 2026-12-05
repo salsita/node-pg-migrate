@@ -1,6 +1,6 @@
 import { applyType } from '../../utils';
 import type { Type } from '../generalTypes';
-import type { ColumnDefinitions } from '../tables';
+import type { ColumnDefinitionsInput } from '../tables';
 
 export interface SequenceOptions {
   type?: Type;
@@ -21,7 +21,7 @@ export interface SequenceOptions {
 }
 
 export function parseSequenceOptions(
-  typeShorthands: ColumnDefinitions | undefined,
+  typeShorthands: ColumnDefinitionsInput | undefined,
   options: SequenceOptions
 ): string[] {
   const { type, increment, minvalue, maxvalue, start, cache, cycle, owner } =

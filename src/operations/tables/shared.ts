@@ -7,7 +7,6 @@ import {
   toArray,
 } from '../../utils';
 import type { Literal } from '../../utils/createTransformer';
-import type { FunctionParamType } from '../functions';
 import type {
   DefaultValue,
   IfNotExistsOption,
@@ -17,6 +16,13 @@ import type {
 import { getNameString, isNameObject } from '../generalTypes';
 import type { SequenceOptions } from '../sequences';
 import { parseSequenceOptions } from '../sequences';
+import { expandColumnConstraints } from './columnConstraints';
+import type {
+  ColumnConstraint,
+  ColumnConstraintShorthands,
+  TableConstraint,
+} from './structuredConstraints';
+import { createConstraintRenderer } from './structuredConstraints';
 
 export type Action =
   | 'NO ACTION'
@@ -63,6 +69,8 @@ export interface ColumnDefinition extends Partial<ReferencesOptions> {
 
   check?: ColumnCheck;
 
+  constraints?: ReadonlyArray<ColumnConstraint>;
+
   deferrable?: boolean;
 
   deferred?: boolean;
@@ -76,6 +84,20 @@ export interface ColumnDefinition extends Partial<ReferencesOptions> {
 
 export interface ColumnDefinitions {
   [name: string]: ColumnDefinition | string;
+}
+
+/** Column input also accepting an expanded object under a shorthand key. */
+export type ColumnDefinitionInput = Omit<
+  ColumnDefinition,
+  keyof ColumnConstraintShorthands
+> & {
+  [K in Exclude<keyof ColumnConstraintShorthands, 'exclude'>]?:
+    | ColumnConstraintShorthands[K]
+    | (K extends keyof ColumnDefinition ? ColumnDefinition[K] : never);
+} & { exclude?: string | ColumnConstraintShorthands['exclude'] };
+
+export interface ColumnDefinitionsInput {
+  [name: string]: ColumnDefinitionInput | string;
 }
 
 export type Like =
@@ -105,6 +127,7 @@ export interface ConstraintOptions {
 
   primaryKey?: Name | Name[];
 
+  /** @deprecated Use a structured FOREIGN KEY with its own name and options. */
   foreignKeys?: ForeignKeyOptions | ForeignKeyOptions[];
 
   exclude?: string;
@@ -148,6 +171,10 @@ export interface TableOptions extends IfNotExistsOption {
   unlogged?: boolean;
 }
 
+export type TableOptionsInput = Omit<TableOptions, 'constraints'> & {
+  constraints?: ConstraintOptions | ReadonlyArray<TableConstraint>;
+};
+
 export function parseReferences(
   options: ReferencesOptions,
   literal: Literal
@@ -189,175 +216,6 @@ export function parseDeferrable(options: { deferred?: boolean }): string {
   return `DEFERRABLE INITIALLY ${options.deferred ? 'DEFERRED' : 'IMMEDIATE'}`;
 }
 
-export function parseColumns(
-  tableName: Name,
-  columns: ColumnDefinitions,
-  mOptions: MigrationOptions
-): {
-  columns: string[];
-  constraints: ConstraintOptions;
-  comments: string[];
-} {
-  const extendingTypeShorthands = mOptions.typeShorthands;
-
-  let columnsWithOptions = Object.keys(columns).reduce<{
-    [x: string]: ColumnDefinition & FunctionParamType;
-  }>(
-    (previous, column) => ({
-      ...previous,
-      [column]: applyType(columns[column], extendingTypeShorthands),
-    }),
-    {}
-  );
-
-  const primaryColumns = Object.entries(columnsWithOptions)
-    .filter(([, { primaryKey }]) => Boolean(primaryKey))
-    .map(([columnName]) => columnName);
-  const multiplePrimaryColumns = primaryColumns.length > 1;
-
-  if (multiplePrimaryColumns) {
-    columnsWithOptions = Object.fromEntries(
-      Object.entries(columnsWithOptions).map(([columnName, options]) => [
-        columnName,
-        {
-          ...options,
-          primaryKey: false,
-        },
-      ])
-    );
-  }
-
-  const comments = Object.entries(columnsWithOptions)
-    .map(([columnName, { comment }]) => {
-      return (
-        comment !== undefined &&
-        makeComment(
-          'COLUMN',
-          `${mOptions.literal(tableName)}.${mOptions.literal(columnName)}`,
-          comment
-        )
-      );
-    })
-    .filter((comment): comment is string => Boolean(comment));
-
-  return {
-    columns: Object.entries(columnsWithOptions).map(([columnName, options]) => {
-      const {
-        type,
-        array,
-        collation,
-        default: defaultValue,
-        unique,
-        primaryKey,
-        notNull,
-        check,
-        references,
-        referencesConstraintName,
-        referencesConstraintComment,
-        deferrable,
-        expressionGenerated,
-      }: ColumnDefinition = options;
-
-      const sequenceGenerated = options.sequenceGenerated;
-      const constraints: string[] = [];
-
-      if (collation) {
-        constraints.push(`COLLATE ${collation}`);
-      }
-
-      if (defaultValue !== undefined) {
-        constraints.push(`DEFAULT ${escapeValue(defaultValue)}`);
-      }
-
-      if (unique) {
-        constraints.push('UNIQUE');
-      }
-
-      if (primaryKey) {
-        constraints.push('PRIMARY KEY');
-      }
-
-      if (notNull) {
-        constraints.push('NOT NULL');
-      }
-
-      if (check) {
-        const expression =
-          typeof check === 'function'
-            ? check(mOptions.literal(columnName))
-            : check;
-        if (
-          typeof check === 'function' &&
-          (typeof expression !== 'string' || expression.trim() === '')
-        ) {
-          throw new TypeError(
-            `"check" callback for column "${columnName}" must return a non-empty SQL string`
-          );
-        }
-        constraints.push(`CHECK (${expression})`);
-      }
-
-      if (references) {
-        const name =
-          referencesConstraintName ||
-          (referencesConstraintComment
-            ? `${getNameString(tableName)}_fk_${columnName}`
-            : '');
-        const constraintName = name
-          ? `CONSTRAINT ${mOptions.literal(name)} `
-          : '';
-        constraints.push(
-          `${constraintName}${parseReferences({ ...options, references }, mOptions.literal)}`
-        );
-
-        if (referencesConstraintComment) {
-          comments.push(
-            makeComment(
-              `CONSTRAINT ${mOptions.literal(name)} ON`,
-              mOptions.literal(tableName),
-              referencesConstraintComment
-            )
-          );
-        }
-      }
-
-      if (deferrable) {
-        constraints.push(parseDeferrable(options));
-      }
-
-      if (sequenceGenerated) {
-        const sequenceOptions = parseSequenceOptions(
-          extendingTypeShorthands,
-          sequenceGenerated
-        ).join(' ');
-        constraints.push(
-          `GENERATED ${sequenceGenerated.precedence} AS IDENTITY${sequenceOptions ? ` (${sequenceOptions})` : ''}`
-        );
-      }
-
-      if (expressionGenerated) {
-        constraints.push(`GENERATED ALWAYS AS (${expressionGenerated}) STORED`);
-      }
-
-      const constraintsStr =
-        constraints.length > 0 ? ` ${constraints.join(' ')}` : '';
-
-      const baseType = typeof type === 'object' ? mOptions.literal(type) : type;
-
-      const sType =
-        array === true
-          ? `${baseType} ARRAY`
-          : typeof array === 'number'
-            ? `${baseType} ARRAY[${array}]`
-            : baseType;
-
-      return `${mOptions.literal(columnName)} ${sType}${constraintsStr}`;
-    }),
-    constraints: multiplePrimaryColumns ? { primaryKey: primaryColumns } : {},
-    comments,
-  };
-}
-
 export function parseConstraints(
   table: Name,
   options: ConstraintOptions,
@@ -366,11 +224,15 @@ export function parseConstraints(
 ): {
   constraints: string[];
   comments: string[];
+  names: string[];
+  keys: Name[][];
 } {
   const {
     check,
     unique,
     primaryKey,
+    // Legacy migrations still use the foreignKeys option.
+    // oxlint-disable-next-line typescript/no-deprecated
     foreignKeys,
     exclude,
     deferrable,
@@ -379,17 +241,24 @@ export function parseConstraints(
 
   const tableName = getNameString(table);
 
+  const keys: Name[][] = [];
+  const names: string[] = [];
+  function constraintName(name: string) {
+    names.push(name);
+    return literal(name);
+  }
+
   let constraints: string[] = [];
   const comments: string[] = [];
 
   if (check) {
     if (Array.isArray(check)) {
       for (const [i, ch] of check.entries()) {
-        const name = literal(optionName || `${tableName}_chck_${i + 1}`);
+        const name = constraintName(optionName || `${tableName}_chck_${i + 1}`);
         constraints.push(`CONSTRAINT ${name} CHECK (${ch})`);
       }
     } else {
-      const name = literal(optionName || `${tableName}_chck`);
+      const name = constraintName(optionName || `${tableName}_chck`);
       constraints.push(`CONSTRAINT ${name} CHECK (${check})`);
     }
   }
@@ -408,7 +277,8 @@ export function parseConstraints(
       : [uniqueArray]) as Array<Name | Name[]>) {
       // oxlint-enable typescript/no-unsafe-type-assertion
       const cols = toArray(uniqueSet);
-      const name = literal(
+      keys.push(cols);
+      const name = constraintName(
         optionName || `${tableName}_uniq_${cols.map(getNameString).join('_')}`
       );
 
@@ -419,8 +289,10 @@ export function parseConstraints(
   }
 
   if (primaryKey) {
-    const name = literal(optionName || `${tableName}_pkey`);
-    const key = toArray(primaryKey).map(literal).join(', ');
+    const name = constraintName(optionName || `${tableName}_pkey`);
+    const cols = toArray(primaryKey);
+    keys.push(cols);
+    const key = cols.map(literal).join(', ');
 
     constraints.push(`CONSTRAINT ${name} PRIMARY KEY (${key})`);
   }
@@ -431,7 +303,7 @@ export function parseConstraints(
         fk;
 
       const cols = toArray(columns);
-      const name = literal(
+      const name = constraintName(
         referencesConstraintName ||
           optionName ||
           `${tableName}_fk_${cols.map(getNameString).join('_')}`
@@ -456,7 +328,7 @@ export function parseConstraints(
   }
 
   if (exclude) {
-    const name = literal(optionName || `${tableName}_excl`);
+    const name = constraintName(optionName || `${tableName}_excl`);
     constraints.push(`CONSTRAINT ${name} EXCLUDE ${exclude}`);
   }
 
@@ -483,6 +355,300 @@ export function parseConstraints(
   return {
     constraints,
     comments,
+    keys,
+    names,
+  };
+}
+
+function isConstraintList(
+  value: TableOptionsInput['constraints']
+): value is ReadonlyArray<TableConstraint> {
+  return Array.isArray(value);
+}
+
+export function parseColumns(
+  tableName: Name,
+  columns: ColumnDefinitionsInput,
+  mOptions: MigrationOptions,
+  {
+    tableConstraints,
+    namesOnly = false,
+  }: {
+    tableConstraints?: TableOptionsInput['constraints'];
+    namesOnly?: boolean;
+  } = {}
+): {
+  columns: string[];
+  constraints: string[];
+  constraintsAfterCreate: string[];
+  comments: string[];
+  dropConstraints: string[];
+} {
+  const extendingTypeShorthands = mOptions.typeShorthands;
+  const entries = Object.entries(columns).map(
+    ([key, column]) =>
+      [
+        key,
+        expandColumnConstraints(applyType(column, extendingTypeShorthands)),
+      ] as const
+  );
+  const tableDefinitions = isConstraintList(tableConstraints)
+    ? tableConstraints
+    : [];
+  const legacy = isConstraintList(tableConstraints)
+    ? {}
+    : { ...tableConstraints };
+  const hasStructured =
+    tableDefinitions.length > 0 ||
+    entries.some(
+      ([, column]) => column.constraints && column.constraints.length > 0
+    );
+  const renderer = createConstraintRenderer(tableName, mOptions, { namesOnly });
+  const primaryColumns = entries
+    .filter(([, { primaryKey }]) => Boolean(primaryKey))
+    .map(([columnName]) => columnName);
+  const multiplePrimaryColumns = primaryColumns.length > 1;
+
+  if (
+    multiplePrimaryColumns &&
+    (tableConstraints !== undefined || hasStructured)
+  ) {
+    if (Object.hasOwn(legacy, 'primaryKey')) {
+      throw new Error(
+        'There is duplicate constraint definition in table and columns options: primaryKey'
+      );
+    }
+    legacy.primaryKey = primaryColumns;
+  } else if (hasStructured && primaryColumns.length > 0 && legacy.primaryKey) {
+    throw new TypeError('A table can have only one PRIMARY KEY');
+  }
+
+  const table = parseConstraints(tableName, legacy, '', mOptions.literal);
+  if (hasStructured) {
+    if (legacy.primaryKey || primaryColumns.length > 0) {
+      renderer.reservePrimaryKey();
+    }
+    for (const name of table.names) {
+      renderer.reserve(name);
+    }
+    for (const key of table.keys) {
+      renderer.reserveKey(key, legacy);
+    }
+    for (const [column, options] of entries) {
+      // Legacy timing follows the last inline constraint on the column.
+      const keyTiming =
+        options.references || options.check || options.notNull
+          ? undefined
+          : options;
+      const inlinePrimary = options.primaryKey && !multiplePrimaryColumns;
+      if (options.unique) {
+        renderer.reserveKey([column], inlinePrimary ? undefined : keyTiming);
+      }
+      if (inlinePrimary) {
+        renderer.reserveKey([column], keyTiming);
+      }
+      if (options.references) {
+        if (options.referencesConstraintName) {
+          renderer.reserve(options.referencesConstraintName);
+        } else if (options.referencesConstraintComment) {
+          renderer.reserve(`${getNameString(tableName)}_fk_${column}`);
+        }
+      }
+    }
+  }
+
+  const comments = namesOnly
+    ? []
+    : entries
+        .map(([columnName, { comment }]) => {
+          return (
+            comment !== undefined &&
+            makeComment(
+              'COLUMN',
+              `${mOptions.literal(tableName)}.${mOptions.literal(columnName)}`,
+              comment
+            )
+          );
+        })
+        .filter((comment): comment is string => Boolean(comment));
+
+  const dropConstraints: string[] = [];
+  const constraintsAfterCreate: string[] = [];
+  let hasExclusion = Boolean(legacy.exclude);
+
+  function addTableConstraint({
+    type,
+    sql,
+  }: ReturnType<typeof renderer.render>) {
+    // CREATE TABLE can merge equivalent exclusions, silently losing a name.
+    // Individual ADD CONSTRAINT actions preserve every definition.
+    if (type === 'EXCLUDE' && tableConstraints !== undefined) {
+      if (hasExclusion) {
+        constraintsAfterCreate.push(sql);
+        return;
+      }
+      hasExclusion = true;
+    }
+    table.constraints.push(sql);
+  }
+
+  function renderColumnConstraints(
+    column: string,
+    definitions: ReadonlyArray<ColumnConstraint> = []
+  ) {
+    const inline = [];
+    for (const definition of definitions) {
+      const constraint = renderer.render(definition, { column });
+      if (constraint.comment) {
+        comments.push(constraint.comment);
+      }
+      if (constraint.type === 'EXCLUDE') {
+        addTableConstraint(constraint);
+      } else {
+        inline.push(constraint.sql);
+      }
+      // A raw expression may reference a different column or no column at all.
+      if (constraint.type === 'CHECK' || constraint.type === 'EXCLUDE') {
+        dropConstraints.push(constraint.name);
+      }
+    }
+    return inline;
+  }
+
+  const columnLines = entries.map(([columnName, options]) => {
+    if (namesOnly) {
+      renderColumnConstraints(columnName, options.constraints);
+      return '';
+    }
+    const {
+      type,
+      array,
+      collation,
+      default: defaultValue,
+      unique,
+      primaryKey,
+      notNull,
+      check,
+      references,
+      referencesConstraintName,
+      referencesConstraintComment,
+      deferrable,
+      expressionGenerated,
+    }: ColumnDefinition = options;
+
+    const sequenceGenerated = options.sequenceGenerated;
+    const constraints: string[] = [];
+
+    if (collation) {
+      constraints.push(`COLLATE ${collation}`);
+    }
+
+    if (defaultValue !== undefined) {
+      constraints.push(`DEFAULT ${escapeValue(defaultValue)}`);
+    }
+
+    if (unique) {
+      constraints.push('UNIQUE');
+    }
+
+    if (primaryKey && !multiplePrimaryColumns) {
+      constraints.push('PRIMARY KEY');
+    }
+
+    if (notNull) {
+      constraints.push('NOT NULL');
+    }
+
+    if (check) {
+      const expression =
+        typeof check === 'function'
+          ? check(mOptions.literal(columnName))
+          : check;
+      if (
+        typeof check === 'function' &&
+        (typeof expression !== 'string' || expression.trim() === '')
+      ) {
+        throw new TypeError(
+          `"check" callback for column "${columnName}" must return a non-empty SQL string`
+        );
+      }
+      constraints.push(`CHECK (${expression})`);
+    }
+
+    if (references) {
+      const name =
+        referencesConstraintName ||
+        (referencesConstraintComment
+          ? `${getNameString(tableName)}_fk_${columnName}`
+          : '');
+      const constraintName = name
+        ? `CONSTRAINT ${mOptions.literal(name)} `
+        : '';
+      constraints.push(
+        `${constraintName}${parseReferences({ ...options, references }, mOptions.literal)}`
+      );
+
+      if (referencesConstraintComment) {
+        comments.push(
+          makeComment(
+            `CONSTRAINT ${mOptions.literal(name)} ON`,
+            mOptions.literal(tableName),
+            referencesConstraintComment
+          )
+        );
+      }
+    }
+
+    if (deferrable) {
+      constraints.push(parseDeferrable(options));
+    }
+
+    if (sequenceGenerated) {
+      const sequenceOptions = parseSequenceOptions(
+        extendingTypeShorthands,
+        sequenceGenerated
+      ).join(' ');
+      constraints.push(
+        `GENERATED ${sequenceGenerated.precedence} AS IDENTITY${sequenceOptions ? ` (${sequenceOptions})` : ''}`
+      );
+    }
+
+    if (expressionGenerated) {
+      constraints.push(`GENERATED ALWAYS AS (${expressionGenerated}) STORED`);
+    }
+
+    constraints.push(
+      ...renderColumnConstraints(columnName, options.constraints)
+    );
+
+    const constraintsStr =
+      constraints.length > 0 ? ` ${constraints.join(' ')}` : '';
+
+    const baseType = typeof type === 'object' ? mOptions.literal(type) : type;
+
+    const sType =
+      array === true
+        ? `${baseType} ARRAY`
+        : typeof array === 'number'
+          ? `${baseType} ARRAY[${array}]`
+          : baseType;
+
+    return `${mOptions.literal(columnName)} ${sType}${constraintsStr}`;
+  });
+
+  for (const definition of tableDefinitions) {
+    const constraint = renderer.render(definition, 'table');
+    addTableConstraint(constraint);
+    if (constraint.comment) {
+      table.comments.push(constraint.comment);
+    }
+  }
+  return {
+    columns: columnLines,
+    constraints: table.constraints,
+    constraintsAfterCreate,
+    comments: [...comments, ...table.comments],
+    dropConstraints,
   };
 }
 

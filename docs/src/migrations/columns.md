@@ -11,6 +11,7 @@ and the value is another object that defines the options for the column.
 | `type`                        | `string`                       | Data type (use normal postgres types)                                                             |
 | `array`                       | `boolean` or `number`          | Defines the column as a PostgreSQL array type. Use `true` for `ARRAY` or a number for `ARRAY[n]`. |
 | `collation`                   | `string`                       | Collation of data type                                                                            |
+| `constraints`                 | `ColumnConstraint[]`           | Independent constraints on this column                                                            |
 | `unique`                      | `boolean`                      | Set to true to add a unique constraint on this column                                             |
 | `primaryKey`                  | `boolean`                      | Set to true to make this column the primary key                                                   |
 | `notNull`                     | `boolean`                      | Set to true to make this column not null                                                          |
@@ -43,6 +44,46 @@ pgm.addColumns('orders', {
 A column-level foreign key must target a single column. Specify an explicit
 target with a string or a one-element array in `references.columns`. For
 composite foreign keys, use the [constraint definition](constraints.md#foreign-keys).
+
+### Independent column constraints
+
+`createTable` and `addColumns` accept a `constraints` array on each column.
+Column-level PK, UNIQUE and FK entries take their local column from the
+definition. `notNull`, defaults, generated expressions and column comments
+remain properties of the column.
+
+```ts
+pgm.addColumns('users', {
+  email: {
+    type: 'text',
+    notNull: true,
+    constraints: [
+      { unique: true, name: 'users_email_key', comment: 'One login per email' },
+      {
+        check: (email) => `length(${email}) > 0`,
+        name: 'users_email_nonempty',
+      },
+    ],
+  },
+});
+```
+
+A single constraint can also be written as an object on the column itself.
+For example, `unique: { name: 'users_email_key' }` names the constraint created
+by `unique: true`. Existing scalar options can be used alongside the array.
+Each array entry carries its own deferrability and foreign-key options.
+When using a nested shorthand, conflicting options on the column and on the
+shorthand raise an error. The public TypeScript types `ColumnDefinitionInput`,
+`ColumnDefinitionsInput` and `TableOptionsInput` accept the expanded syntax.
+For an explicitly typed in-memory map with nested shorthand objects, use
+`MigrationMap<ColumnDefinitionsInput>`. Existing annotations of `ColumnDefinition`
+and `TableOptions` retain their original property types.
+
+An EXCLUDE on a new column produces a table-level action. In `addColumns`,
+use it without `ifNotExists` so the added column and the constraint can be
+created together. When an existing column is skipped, any constraint comments
+still run and require the named constraints to exist. See [structured constraints](constraints.md#structured-constraints)
+for the supported options.
 
 ### Default values
 
