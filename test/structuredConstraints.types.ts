@@ -1,4 +1,5 @@
 import type {
+  AddColumnsFn,
   AddTableConstraint,
   ColumnCheck,
   ColumnConstraint,
@@ -7,6 +8,7 @@ import type {
   ColumnDefinitionsInput,
   ConstraintOptions,
   CreateConstraintFn,
+  CreateTableFn,
   Migration,
   MigrationBuilder,
   MigrationBuilderActions,
@@ -41,6 +43,15 @@ export function checkConstraintTypes(
   const legacyOperation: CreateConstraintFn = (_table, name, definition) =>
     typeof definition === 'string' ? definition : (name ?? '');
   legacyOperation('existing', 'existing_rule', constraint);
+  const addColumns: AddColumnsFn = (_table, definitions: ColumnDefinitions) =>
+    Object.keys(definitions).join(', ');
+  const createTable: CreateTableFn = (
+    _table,
+    definitions: ColumnDefinitions,
+    tableOptions?: TableOptions
+  ) => JSON.stringify([definitions, tableOptions]);
+  addColumns('legacy', columns);
+  createTable('legacy', columns, table);
   const unique: boolean | undefined = column.unique;
   const check: ColumnCheck | undefined = column.check;
   const reference: Reference | undefined = column.references;

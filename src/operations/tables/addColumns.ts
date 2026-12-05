@@ -4,18 +4,26 @@ import type { IfNotExistsOption, Name, Reversible } from '../generalTypes';
 import type { DropColumnsOptions } from './dropColumns';
 import { dropColumns } from './dropColumns';
 import { dropConstraint } from './dropConstraint';
-import type { ColumnDefinitionInput, ColumnDefinitionsInput } from './shared';
+import type {
+  ColumnDefinitionInput,
+  ColumnDefinitions,
+  ColumnDefinitionsInput,
+} from './shared';
 import { parseColumns } from './shared';
 
 export type AddColumnsOptions = IfNotExistsOption;
 
-export type AddColumnsFn = (
+export type AddColumnsFn<
+  TColumns extends ColumnDefinitionsInput = ColumnDefinitions,
+> = (
   tableName: Name,
-  newColumns: ColumnDefinitionsInput,
+  newColumns: TColumns,
   addOptions?: AddColumnsOptions & DropColumnsOptions
 ) => string;
 
-export type AddColumns = Reversible<AddColumnsFn>;
+export type AddColumns<
+  TColumns extends ColumnDefinitionsInput = ColumnDefinitions,
+> = Reversible<AddColumnsFn<TColumns>>;
 
 // Expressions without a dependency on the new column require an explicit drop.
 // For legacy migrations the names of the columns alone are enough to reverse.
@@ -31,8 +39,14 @@ function mayNeedConstraintDrops(
   );
 }
 
-export function addColumns(mOptions: MigrationOptions): AddColumns {
-  const _add: AddColumns = (tableName, columns, options = {}) => {
+export function addColumns(
+  mOptions: MigrationOptions
+): AddColumns<ColumnDefinitionsInput> {
+  const _add: AddColumns<ColumnDefinitionsInput> = (
+    tableName,
+    columns,
+    options = {}
+  ) => {
     const { ifNotExists = false } = options;
 
     const {

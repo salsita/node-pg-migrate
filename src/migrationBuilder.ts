@@ -81,7 +81,7 @@ export class MigrationBuilder {
    * @see https://www.postgresql.org/docs/current/sql-createtable.html
    */
   public readonly createTable: (
-    ...args: Parameters<tables.CreateTable>
+    ...args: Parameters<ReturnType<typeof tables.createTable>>
   ) => void;
 
   /**
@@ -123,7 +123,9 @@ export class MigrationBuilder {
    *
    * @see https://www.postgresql.org/docs/current/sql-altertable.html
    */
-  public readonly addColumns: (...args: Parameters<tables.AddColumns>) => void;
+  public readonly addColumns: (
+    ...args: Parameters<ReturnType<typeof tables.addColumns>>
+  ) => void;
 
   /**
    * Remove columns from a table.
@@ -161,7 +163,9 @@ export class MigrationBuilder {
    *
    * @see https://www.postgresql.org/docs/current/sql-altertable.html
    */
-  public readonly addColumn: (...args: Parameters<tables.AddColumns>) => void;
+  public readonly addColumn: (
+    ...args: Parameters<ReturnType<typeof tables.addColumns>>
+  ) => void;
 
   /**
    * Remove a column from a table.

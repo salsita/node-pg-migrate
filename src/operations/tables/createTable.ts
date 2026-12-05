@@ -9,19 +9,35 @@ import {
 import type { Name, Reversible } from '../generalTypes';
 import type { DropTableOptions } from './dropTable';
 import { dropTable } from './dropTable';
-import type { ColumnDefinitionsInput, TableOptionsInput } from './shared';
+import type {
+  ColumnDefinitions,
+  ColumnDefinitionsInput,
+  TableOptions,
+  TableOptionsInput,
+} from './shared';
 import { parseColumns, parseLike } from './shared';
 
-export type CreateTableFn = (
+export type CreateTableFn<
+  TColumns extends ColumnDefinitionsInput = ColumnDefinitions,
+  TOptions extends TableOptionsInput = TableOptions,
+> = (
   tableName: Name,
-  columns: ColumnDefinitionsInput,
-  options?: TableOptionsInput & DropTableOptions
+  columns: TColumns,
+  options?: TOptions & DropTableOptions
 ) => string;
 
-export type CreateTable = Reversible<CreateTableFn>;
+export type CreateTable<
+  TColumns extends ColumnDefinitionsInput = ColumnDefinitions,
+  TOptions extends TableOptionsInput = TableOptions,
+> = Reversible<CreateTableFn<TColumns, TOptions>>;
 
-export function createTable(mOptions: MigrationOptions): CreateTable {
-  const _create: CreateTable = (tableName, columns, options = {}) => {
+type CreateTableOperation = CreateTable<
+  ColumnDefinitionsInput,
+  TableOptionsInput
+>;
+
+export function createTable(mOptions: MigrationOptions): CreateTableOperation {
+  const _create: CreateTableOperation = (tableName, columns, options = {}) => {
     const {
       temporary = false,
       ifNotExists = false,
