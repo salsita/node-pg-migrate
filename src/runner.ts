@@ -5,10 +5,13 @@ import type { DBConnection } from './db';
 import { db as Db } from './db';
 import type { LogFn, Logger } from './logger';
 import type { RunMigration } from './migration';
-import { getMigrationFilePaths, Migration } from './migration';
+import { Migration as FileMigration, getMigrationFilePaths } from './migration';
 import type { MigrationLoaderConfig, MigrationUnit } from './migrationLoader';
 import { loadMigrationUnits } from './migrationLoader';
-import type { ColumnDefinitions } from './operations/tables';
+import type {
+  ColumnDefinitions,
+  ColumnDefinitionsInput,
+} from './operations/tables';
 import type { MigrationBuilderActions } from './sqlMigration';
 import {
   compareMigrationFileNames,
@@ -211,21 +214,33 @@ export interface RunnerOptionClient {
  * The namespace member documents default-export support even though it is
  * structurally assignable to MigrationBuilderActions, whose fields are optional.
  */
-export type MigrationModule =
-  | MigrationBuilderActions
-  | (MigrationBuilderActions & { default: MigrationBuilderActions });
+export type MigrationModule<
+  TShorthands extends ColumnDefinitionsInput = ColumnDefinitions,
+> =
+  | MigrationBuilderActions<TShorthands>
+  | (MigrationBuilderActions<TShorthands> & {
+      default: MigrationBuilderActions<TShorthands>;
+    });
 
 /**
  * A migration module, or a factory that loads it without filesystem discovery.
  */
-export type MigrationSource =
-  | MigrationModule
-  | (() => MigrationModule | Promise<MigrationModule>);
+export type MigrationSource<
+  TShorthands extends ColumnDefinitionsInput = ColumnDefinitions,
+> =
+  | MigrationModule<TShorthands>
+  | (() =>
+      | MigrationModule<TShorthands>
+      | Promise<MigrationModule<TShorthands>>);
 
 /**
  * Migration identifiers mapped to their actions or lazy factories.
  */
-export type MigrationMap = Record<string, MigrationSource>;
+export type MigrationMap<
+  TShorthands extends ColumnDefinitionsInput = ColumnDefinitions,
+> = Record<string, MigrationSource<TShorthands>>;
+
+type Migration = FileMigration<ColumnDefinitionsInput>;
 
 /**
  * Complete runner options for filesystem migrations.
@@ -238,7 +253,7 @@ export type RunnerOptionMigrations = Omit<
   RunnerOptionConfig,
   'dir' | 'useGlob' | 'ignorePattern'
 > & {
-  migrations: MigrationMap;
+  migrations: MigrationMap<ColumnDefinitionsInput>;
   dir?: never;
   useGlob?: never;
   ignorePattern?: never;
@@ -287,7 +302,9 @@ const idColumn = 'id';
 const nameColumn = 'name';
 const runOnColumn = 'run_on';
 
-function isMigrationActions(value: unknown): value is MigrationBuilderActions {
+function isMigrationActions(
+  value: unknown
+): value is MigrationBuilderActions<ColumnDefinitionsInput> {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -314,7 +331,7 @@ function isMigrationActions(value: unknown): value is MigrationBuilderActions {
 
 function normalizeMigrationActions(
   value: unknown
-): MigrationBuilderActions | undefined {
+): MigrationBuilderActions<ColumnDefinitionsInput> | undefined {
   if (
     typeof value === 'object' &&
     value !== null &&
@@ -337,7 +354,9 @@ function normalizeMigrationActions(
   return isMigrationActions(value) ? value : undefined;
 }
 
-function isMigrationMap(value: unknown): value is MigrationMap {
+function isMigrationMap(
+  value: unknown
+): value is MigrationMap<ColumnDefinitionsInput> {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
@@ -400,7 +419,7 @@ function validateMigrationSource(options: RunnerOption, logger: Logger): void {
 }
 
 async function loadMemoryMigrationUnits(
-  migrations: MigrationMap,
+  migrations: MigrationMap<ColumnDefinitionsInput>,
   logger: Logger
 ): Promise<MigrationUnit[]> {
   const entries = Object.entries(migrations).toSorted(([a], [b]) =>
@@ -427,7 +446,7 @@ export async function loadMigrations(
   logger: Logger
 ): Promise<Migration[]> {
   try {
-    let shorthands: ColumnDefinitions = {};
+    let shorthands: ColumnDefinitionsInput = {};
     const migrations: Migration[] = [];
 
     const migrationUnits =
@@ -445,7 +464,7 @@ export async function loadMigrations(
       shorthands = { ...shorthands, ...actions.shorthands };
 
       migrations.push(
-        new Migration(
+        new FileMigration(
           db,
           filePath,
           actions,

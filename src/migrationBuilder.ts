@@ -16,7 +16,7 @@ import * as roles from './operations/roles';
 import * as schemas from './operations/schemas';
 import * as sequences from './operations/sequences';
 import * as sql from './operations/sql';
-import type { ColumnDefinitions } from './operations/tables';
+import type { ColumnDefinitionsInput } from './operations/tables';
 import * as tables from './operations/tables';
 import * as triggers from './operations/triggers';
 import * as types from './operations/types';
@@ -180,7 +180,7 @@ export class MigrationBuilder {
    * @see https://www.postgresql.org/docs/current/sql-altertable.html
    */
   public readonly addConstraint: (
-    ...args: Parameters<tables.CreateConstraint>
+    ...args: Parameters<tables.AddConstraint>
   ) => void;
 
   /**
@@ -210,7 +210,7 @@ export class MigrationBuilder {
    */
 
   public readonly createConstraint: (
-    ...args: Parameters<tables.CreateConstraint>
+    ...args: Parameters<tables.AddConstraint>
   ) => void;
 
   /**
@@ -858,7 +858,7 @@ export class MigrationBuilder {
 
   constructor(
     db: DB,
-    typeShorthands: ColumnDefinitions | undefined,
+    typeShorthands: ColumnDefinitionsInput | undefined,
     shouldDecamelize: boolean,
     logger: Logger,
     pretty: boolean = false

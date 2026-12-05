@@ -984,7 +984,7 @@ describe('runner', () => {
         direction: 'up',
       })
     ).resolves.not.toThrow();
-    expect(executedMigrations).toHaveLength(12);
+    expect(executedMigrations).toHaveLength(13);
   });
 
   it('should execute a basic down migration', async () => {
@@ -1626,7 +1626,7 @@ describe('runner', () => {
         app: history,
       });
 
-      await expect(run(dbClient)).resolves.toHaveLength(11);
+      await expect(run(dbClient)).resolves.toHaveLength(12);
 
       expect(historyScans(queryMock)).toEqual([]);
     });
@@ -1634,7 +1634,7 @@ describe('runner', () => {
     it('should start a new history when the database has none', async () => {
       const { dbClient, queryMock } = createDbClient();
 
-      await expect(run(dbClient)).resolves.toHaveLength(12);
+      await expect(run(dbClient)).resolves.toHaveLength(13);
 
       expect(queryMock).toHaveBeenCalledWith(OTHER_MIGRATIONS_TABLES, [
         'pgmigrations',
@@ -1711,7 +1711,7 @@ describe('runner', () => {
           schema: 'tenant_b',
           createSchema: true,
         })
-      ).resolves.toHaveLength(12);
+      ).resolves.toHaveLength(13);
 
       const queries = executedQueries(queryMock);
 
@@ -1746,13 +1746,13 @@ describe('runner', () => {
 
       await expect(
         run(dbClient, { schema: ['tenant_b', 'shared'] })
-      ).resolves.toHaveLength(12);
+      ).resolves.toHaveLength(13);
     });
 
     it('should not count an empty table in another schema as a history', async () => {
       const { dbClient } = createDbClient({ app: { runNames: [] } });
 
-      await expect(run(dbClient)).resolves.toHaveLength(12);
+      await expect(run(dbClient)).resolves.toHaveLength(13);
     });
 
     it('should refuse when a table in another schema cannot be read', async () => {
@@ -1775,7 +1775,7 @@ describe('runner', () => {
 
       await expect(
         run(dbClient, { migrationsSchema: 'meta' })
-      ).resolves.toHaveLength(12);
+      ).resolves.toHaveLength(13);
 
       expect(historyScans(queryMock)).toEqual([]);
     });
@@ -1838,7 +1838,7 @@ describe('runner', () => {
         queries.filter((query) =>
           query.startsWith('INSERT INTO "myApp"."pgMigrations" (name, run_on)')
         )
-      ).toHaveLength(12);
+      ).toHaveLength(13);
     });
   });
 });

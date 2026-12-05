@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { Migration, RunnerOption } from '../../src';
+import type { RunnerOption } from '../../src';
 import type { DBConnection } from '../../src/db';
 import { jiti } from '../../src/migrationLoader';
 import { loadMigrations } from '../../src/runner';
@@ -26,7 +26,7 @@ describe('loadMigrations', () => {
     };
     const logger = console;
 
-    const migrations: Migration[] = await loadMigrations(db, options, logger);
+    const migrations = await loadMigrations(db, options, logger);
 
     for (const file of migrationFiles) {
       expect(importSpy).toHaveBeenCalledWith(file);

@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import type { DBConnection } from './db';
 import type { Logger } from './logger';
 import { MigrationBuilder } from './migrationBuilder';
-import type { ColumnDefinitions } from './operations/tables';
+import type {
+  ColumnDefinitions,
+  ColumnDefinitionsInput,
+} from './operations/tables';
 import type { MigrationDirection, RunnerOption } from './runner';
 import type { MigrationBuilderActions } from './sqlMigration';
 import {
@@ -178,7 +181,9 @@ async function resolveSuffix(
   return language || (await getLastSuffix(directory, ignorePattern)) || 'js';
 }
 
-export class Migration implements RunMigration {
+export class Migration<
+  TShorthands extends ColumnDefinitionsInput = ColumnDefinitions,
+> implements RunMigration {
   /**
    * Get file prefix for a new migrations file
    *
@@ -289,16 +294,16 @@ export class Migration implements RunMigration {
 
   public readonly options: RunnerOption;
 
-  public readonly typeShorthands?: ColumnDefinitions;
+  public readonly typeShorthands?: TShorthands;
 
   public readonly logger: Logger;
 
   constructor(
     db: DBConnection,
     migrationPath: string,
-    { up, down }: MigrationBuilderActions,
+    { up, down }: MigrationBuilderActions<ColumnDefinitionsInput>,
     options: RunnerOption,
-    typeShorthands?: ColumnDefinitions,
+    typeShorthands?: TShorthands,
     logger: Logger = console
   ) {
     this.db = db;

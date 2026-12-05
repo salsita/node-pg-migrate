@@ -3,23 +3,19 @@ import {
   formatBlock,
   formatLines,
   formatPartitionColumns,
-  intersection,
+  formatSeparator,
   makeComment,
 } from '../../utils';
 import type { Name, Reversible } from '../generalTypes';
 import type { DropTableOptions } from './dropTable';
 import { dropTable } from './dropTable';
-import type {
-  ColumnDefinitions,
-  ConstraintOptions,
-  TableOptions,
-} from './shared';
-import { parseColumns, parseConstraints, parseLike } from './shared';
+import type { ColumnDefinitionsInput, TableOptionsInput } from './shared';
+import { parseColumns, parseLike } from './shared';
 
 export type CreateTableFn = (
   tableName: Name,
-  columns: ColumnDefinitions,
-  options?: TableOptions & DropTableOptions
+  columns: ColumnDefinitionsInput,
+  options?: TableOptionsInput & DropTableOptions
 ) => string;
 
 export type CreateTable = Reversible<CreateTableFn>;
@@ -39,28 +35,12 @@ export function createTable(mOptions: MigrationOptions): CreateTable {
 
     const {
       columns: columnLines,
-      constraints: crossColumnConstraints,
-      comments: columnComments = [],
-    } = parseColumns(tableName, columns, mOptions);
-
-    const dupes = intersection(
-      Object.keys(optionsConstraints),
-      Object.keys(crossColumnConstraints)
-    );
-
-    if (dupes.length > 0) {
-      const dupesStr = dupes.join(', ');
-      throw new Error(
-        `There is duplicate constraint definition in table and columns options: ${dupesStr}`
-      );
-    }
-
-    const constraints: ConstraintOptions = {
-      ...optionsConstraints,
-      ...crossColumnConstraints,
-    };
-    const { constraints: constraintLines, comments: constraintComments } =
-      parseConstraints(tableName, constraints, '', mOptions.literal);
+      constraints: constraintLines,
+      constraintsAfterCreate,
+      comments,
+    } = parseColumns(tableName, columns, mOptions, {
+      tableConstraints: optionsConstraints,
+    });
     const tableDefinition = [
       ...columnLines,
       ...constraintLines,
@@ -69,6 +49,12 @@ export function createTable(mOptions: MigrationOptions): CreateTable {
 
     if (tableDefinition.length === 0) {
       throw new Error('No columns provided for createTable');
+    }
+
+    if (ifNotExists && constraintsAfterCreate.length > 0) {
+      throw new TypeError(
+        'IF NOT EXISTS cannot guard separate ADD CONSTRAINT statements for multiple EXCLUDE constraints'
+      );
     }
 
     if (temporary && unlogged) {
@@ -95,13 +81,16 @@ export function createTable(mOptions: MigrationOptions): CreateTable {
       mOptions.pretty
     );
     const createTableQuery = `CREATE${temporaryStr}${unloggedStr} TABLE${ifNotExistsStr} ${tableNameStr} (${formatBlock(tableDefinitionStr, mOptions.pretty)})${inheritsStr}${partitionStr};`;
-    const comments = [...columnComments, ...constraintComments];
 
     if (comment !== undefined) {
       comments.push(makeComment('TABLE', mOptions.literal(tableName), comment));
     }
 
-    return `${createTableQuery}${comments.length > 0 ? `\n${comments.join('\n')}` : ''}`;
+    const additions = constraintsAfterCreate.map(
+      (constraint) =>
+        `ALTER TABLE ${tableNameStr}${formatSeparator(mOptions.pretty, '  ')}ADD ${constraint};`
+    );
+    return [createTableQuery, ...additions, ...comments].join('\n');
   };
 
   _create.reverse = (tableName, columns, options) =>
