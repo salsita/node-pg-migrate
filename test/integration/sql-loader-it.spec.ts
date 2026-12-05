@@ -97,6 +97,27 @@ describe.each(PG_VERSIONS)(
       return result.rows[0].present;
     }
 
+    it('checks the up SQL of a grouped pair and leaves changed down SQL outside the hash', async () => {
+      await writePair('sql', 'sql');
+      const checked = { ...options, checkIntegrity: true };
+      await runner(checked);
+      const recorded = await history();
+      await writeFile(
+        join(dir, `${migrationName}.down.sql`),
+        `${downSql} -- updated rollback`
+      );
+      expect(await runner(checked)).toEqual([]);
+      await writeFile(
+        join(dir, `${migrationName}.up.sql`),
+        upSql.replace('integer', 'bigint')
+      );
+      await expect(runner({ ...checked, direction: 'down' })).rejects.toThrow(
+        `Integrity hash mismatch for migration ${migrationName}`
+      );
+      expect(await history()).toEqual(recorded);
+      expect(await tableExists()).toBe(true);
+    });
+
     it.each([
       ['sql', 'sql'],
       ['SQL', 'SQL'],

@@ -15,6 +15,7 @@ export const createMigrationsSchemaArg = 'create-migrations-schema';
 export const migrationFileLanguageArg = 'migration-file-language';
 export const migrationFilenameFormatArg = 'migration-filename-format';
 export const templateFileNameArg = 'template-file-name';
+export const checkIntegrityArg = 'check-integrity';
 export const checkOrderArg = 'check-order';
 export const configValueArg = 'config-value';
 export const configFileArg = 'config-file';

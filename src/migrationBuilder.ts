@@ -857,7 +857,7 @@ export class MigrationBuilder {
   private _useTransaction: boolean;
 
   constructor(
-    db: DB,
+    db: DB | (() => never),
     typeShorthands: ColumnDefinitions | undefined,
     shouldDecamelize: boolean,
     logger: Logger,
@@ -1032,10 +1032,10 @@ export class MigrationBuilder {
     // `db.query` and `db.select` are standalone closures created by `db()`,
     // not bound methods, so unbinding them here is safe.
     /* oxlint-disable typescript/unbound-method */
-    this.db = {
-      query: wrapDB(db.query),
-      select: wrapDB(db.select),
-    };
+    this.db =
+      typeof db === 'function'
+        ? { query: db, select: db }
+        : { query: wrapDB(db.query), select: wrapDB(db.select) };
     /* oxlint-enable typescript/unbound-method */
   }
 

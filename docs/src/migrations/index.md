@@ -52,6 +52,10 @@ if it is used in current and all following migrations (until changed again).
 > when a synchronous function returns, its returned Promise resolves, or its
 > `run()` callback is called.
 
+When [migration integrity checking](/cli#migration-integrity) is enabled, the runner
+re-evaluates applied up actions. Keep their SQL deterministic and their JavaScript
+free of external side effects so verification can safely collect the commands.
+
 ## Automatic Down Migrations
 
 If `export const down` is not present in a migration, node-pg-migrate will try to automatically infer the operations that

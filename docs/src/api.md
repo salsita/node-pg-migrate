@@ -69,6 +69,44 @@ into reapplication, including changes to the role or `lock_timeout`. When `schem
 configured, the runner reapplies its schema setup and `search_path` before the up phase;
 otherwise, changes to `search_path` also carry over.
 
+## Migration integrity
+
+Set `checkIntegrity: true` on `runner()` to verify every applied migration and record
+the generated SQL hash for each new up migration. For example:
+
+```typescript
+import { runner } from 'node-pg-migrate';
+
+const options = {
+  databaseUrl: 'postgres://localhost/myapp',
+  dir: 'migrations',
+  migrationsTable: 'pgmigrations',
+};
+
+await runner({ ...options, direction: 'up', checkIntegrity: true });
+```
+
+For an existing history, first review the current migrations and their helpers.
+Use `rehash` to accept the generated up SQL for all applied migrations. A normal
+checked run requires a matching reference for each of them.
+
+```typescript
+await runner({ ...options, direction: 'rehash', dryRun: true }); // Preview names
+await runner({ ...options, direction: 'rehash' }); // Accept the baseline
+```
+
+The result of `rehash` (including `dryRun`) lists the accepted or previewed migrations
+and returns an empty array when there is no applied history.
+With a supplied client already in a transaction, `rehash` uses a savepoint
+for the update. Commit the surrounding transaction to publish the new hashes.
+On CockroachDB, initialize a legacy history using an idle connection so the new
+column can commit before updating it. Checked dry runs inside a caller-owned
+transaction use a savepoint and a disconnected migration builder.
+Use the same source and SQL-generation options as your deployments, including
+`migrations` for an in-memory map or `migrationLoaderStrategies` for grouped SQL.
+See [Migration integrity](cli#migration-integrity) for the hash format, deterministic
+action contract, filters and transaction behavior.
+
 ## Migration status
 
 `getMigrationStatus()` returns the same status information as the
@@ -185,8 +223,9 @@ order of the map. Shorthands accumulate in that order, just as with migration
 files. Every factory runs before filtering or applying the loaded migrations,
 including entries already recorded in history. Imports are deferred until the
 runner loads migrations, rather than skipped for already applied entries.
-Factories run each time migrations are loaded, including both phases of
-`redo`; keep them free of database writes and other side effects. The returned
+Factories run each time migrations are loaded. By default this includes both phases of
+`redo`. With `checkIntegrity: true`, both phases share the definitions that were
+verified before the revert. Keep factories free of database writes and other side effects. The returned
 actions use the usual history tracking, filters, inferred down actions, fake
 runs, transactions, advisory locks, and read-only dry runs.
 
@@ -221,8 +260,9 @@ if an earlier version created a table named `"undefined"`.
 | `dir`                       | `string or array[string]`                   | The directory containing your migration files; required unless `migrations` is supplied. This path is resolved from `cwd()`. Alternatively, provide a [glob](https://www.npmjs.com/package/glob) pattern or an array of glob patterns and set `useGlob = true`. Note: enabling glob will read both, `dir` _and_ `ignorePattern` as glob patterns |
 | `migrations`                | `MigrationMap`                              | In-memory migration actions or factories keyed by migration identifier. Supply instead of `dir`. See [In-memory migrations](#in-memory-migrations).                                                                                                                                                                                              |
 | `useGlob`                   | `boolean`                                   | Use [glob](https://www.npmjs.com/package/glob) to find migration files. This will use `dir` _and_ `ignorePattern` to glob-search for migration files. Note: enabling glob will read both, `dir` _and_ `ignorePattern` as glob patterns                                                                                                           |
+| `checkIntegrity`            | `boolean`                                   | Verify every applied migration's generated up SQL and record a hash when applying an up migration. Defaults to false.                                                                                                                                                                                                                            |
 | `checkOrder`                | `boolean`                                   | Check order of migrations before running them                                                                                                                                                                                                                                                                                                    |
-| `direction`                 | `enum`                                      | `up`, `down`, or `redo`                                                                                                                                                                                                                                                                                                                          |
+| `direction`                 | `enum`                                      | `up`, `down`, `redo`, or `rehash`                                                                                                                                                                                                                                                                                                                |
 | `count`                     | `number`                                    | Amount of migration to run                                                                                                                                                                                                                                                                                                                       |
 | `timestamp`                 | `boolean`                                   | Treats `count` as timestamp                                                                                                                                                                                                                                                                                                                      |
 | `ignorePattern`             | `string or array[string]`                   | Regex pattern for file names to ignore (ignores files starting with `.` by default). Alternatively, provide a [glob](https://www.npmjs.com/package/glob) pattern or an array of glob patterns and set `isGlob = true`. Note: enabling glob will read both, `dir` _and_ `ignorePattern` as glob patterns                                          |
@@ -234,7 +274,7 @@ if an earlier version created a table named `"undefined"`.
 | `lockValue`                 | `number`                                    | Value to use for the lock                                                                                                                                                                                                                                                                                                                        |
 | `advisoryLockMode`          | `fail or wait`                              | Controls behavior when the migration advisory lock is already held by another process. Use `fail` to throw immediately or `wait` to block until the lock becomes available ( defaults to `fail` )                                                                                                                                                |
 | `fake`                      | `boolean`                                   | Mark migrations as run without actually performing them (use with caution!)                                                                                                                                                                                                                                                                      |
-| `dryRun`                    | `boolean`                                   | Print the SQL that would be run without applying anything. Runs inside a read-only transaction, so nothing is created, recorded or written, and no advisory lock is taken. See [Dry Runs](cli#dry-runs)                                                                                                                                          |
+| `dryRun`                    | `boolean`                                   | Print the SQL that would be run without applying anything. Uses a read-only transaction, or a savepoint for a checked preview in a caller-owned transaction. Takes no advisory lock. See [Dry Runs](cli#dry-runs)                                                                                                                                |
 | `log`                       | `function`                                  | Redirect log messages to this function, rather than `console`                                                                                                                                                                                                                                                                                    |
 | `logger`                    | `object with debug/info/warn/error methods` | Redirect messages to this logger object, rather than `console`                                                                                                                                                                                                                                                                                   |
 | `verbose`                   | `boolean`                                   | Print all debug messages like DB queries run (if you switch it on, it will disable `logger.debug` method)                                                                                                                                                                                                                                        |

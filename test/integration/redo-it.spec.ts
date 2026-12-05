@@ -1,5 +1,6 @@
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -91,7 +92,10 @@ describe.each(PG_VERSIONS)(
       };
     }
 
-    async function cli(direction: 'up' | 'redo', args: string[] = []) {
+    async function cli(
+      direction: 'up' | 'redo' | 'rehash',
+      args: string[] = []
+    ) {
       const env = Object.fromEntries(
         Object.entries(process.env).filter(
           ([name]) => name !== 'DATABASE_URL' && !name.startsWith('PG')
@@ -216,6 +220,88 @@ describe.each(PG_VERSIONS)(
         })
       ).resolves.toEqual([]);
     }
+
+    it('checks helper-generated SQL before redo and accepts changes only with rehash', async () => {
+      const table = ['--migrations-table', 'his"tory'];
+      const checked = [...table, '--check-integrity'];
+      const initialSql =
+        "INSERT INTO redo.events (event) VALUES ('first run');";
+      const changedSql =
+        "INSERT INTO redo.events (event) VALUES ('new baseline');";
+      const helperPath = join(dir, '.helper.cjs');
+      const hash = (sql: string) => {
+        const digest = createHash('sha256')
+          .update(JSON.stringify([sql]))
+          .digest('hex');
+        return `v1:sha256:compact:${digest}`;
+      };
+      const records = async () =>
+        (await observer.query('SELECT * FROM redo."his""tory" ORDER BY id'))
+          .rows;
+
+      await writeFile(
+        helperPath,
+        `module.exports = ${JSON.stringify(initialSql)};`
+      );
+      await migration(
+        first,
+        "pgm.sql(require('./.helper.cjs'));",
+        "pgm.sql('DELETE FROM redo.events');"
+      );
+      await cli('up', table);
+      const [legacyRow] = await records();
+      expect(legacyRow).toEqual({
+        id: 1,
+        name: first,
+        run_on: expect.any(Date),
+      });
+
+      await expect(cli('up', checked)).rejects.toMatchObject({
+        stderr: expect.stringContaining(
+          `Missing integrity hash for migration ${first}`
+        ),
+      });
+      await observer.query('SELECT pg_advisory_lock($1)', [lockValue]);
+      try {
+        const preview = await cli('rehash', [...table, '--dry-run']);
+        expect(preview.stdout).toContain(first);
+        expect(await records()).toEqual([legacyRow]);
+      } finally {
+        await observer.query('SELECT pg_advisory_unlock($1)', [lockValue]);
+      }
+      expect((await cli('rehash', table)).stdout).toContain(first);
+      const baseline = { ...legacyRow, migration_hash: hash(initialSql) };
+      expect(await records()).toEqual([baseline]);
+      await cli('up', [...checked, '--pretty']);
+      expect(await events()).toEqual(['first run']);
+
+      await writeFile(
+        helperPath,
+        `module.exports = ${JSON.stringify(changedSql)};`
+      );
+      await additionalMigration(second, 'pending');
+      await expect(
+        cli('redo', [...checked, '--no-single-transaction'])
+      ).rejects.toMatchObject({
+        stderr: expect.stringContaining(
+          `Integrity hash mismatch for migration ${first}`
+        ),
+      });
+      expect(await records()).toEqual([baseline]);
+      expect(await events()).toEqual(['first run']);
+
+      await cli('rehash', table);
+      expect(await records()).toEqual([
+        { ...legacyRow, migration_hash: hash(changedSql) },
+      ]);
+      expect(await events()).toEqual(['first run']);
+      await cli('up', checked);
+      expect(await events()).toEqual(['first run', 'pending:up']);
+      expect((await records()).map(({ name }) => name)).toEqual([
+        first,
+        second,
+      ]);
+    });
 
     it('rolls back CLI down changes when up fails, including repeated attempts', async () => {
       await standardMigrations();
