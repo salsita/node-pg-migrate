@@ -133,7 +133,7 @@ export async function cleanupDatabase(
         WHERE schema_name NOT IN ('public', 'information_schema')
           AND schema_name NOT LIKE 'pg_%'
       LOOP
-        EXECUTE 'DROP SCHEMA IF EXISTS "' || schema_rec.schema_name || '" CASCADE;';
+        EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', schema_rec.schema_name);
       END LOOP;
     END $$;
   `
