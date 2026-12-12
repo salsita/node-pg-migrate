@@ -58,12 +58,36 @@ a positive increment, `CACHE 1`, and `NO CYCLE`. Other histories use `run_on`, t
 unavailable or ambiguous sequence metadata, and CockroachDB histories. A backwards
 clock jump can still affect histories that use timestamp order.
 
-If IDs and `run_on` timestamps disagree, ID order can affect order checking,
-which migrations rollback and redo select, and the order shown in status. The
-current sequence settings cannot establish how existing IDs were assigned.
-Verify application order before rolling back imported or manually edited histories,
-including histories affected by sequence resets or earlier settings. Sessions can
-continue using preallocated values after a sequence's cache setting changes.
+On PostgreSQL, a role that cannot inspect the sequence metadata (for example,
+without access to `pg_catalog.pg_sequence` or `pg_catalog.pg_get_expr`) falls
+back to timestamp order. Two roles reading the same history can therefore get
+different `checkOrder` results, select different migrations for rollback or
+`redo`, and see different orders in `status`. Check catalog access for each
+role you use to run or inspect migrations.
+
+Before upgrading, compare the two orders. Replace `pgmigrations` with the
+schema-qualified name of your history table if you use a custom schema or
+table, for example `"app"."migration_history"`.
+
+```sql
+SELECT name, id, run_on
+FROM (
+  SELECT name, id, run_on,
+         row_number() OVER (ORDER BY id) AS by_id,
+         row_number() OVER (ORDER BY run_on, id) AS by_run_on
+  FROM pgmigrations
+) h
+WHERE by_id <> by_run_on
+ORDER BY id;
+```
+
+No rows means both orders agree for the current history. Each returned row
+changes position under ID ordering. Verify when those migrations actually ran
+before using `down` or `redo`.
+
+The runner trusts the current sequence settings reported by the catalog.
+IDs may not reflect application order if the history was imported or edited,
+the sequence was reset, or it ever used a cache larger than one.
 
 #### PostgreSQL 14 is no longer supported
 
