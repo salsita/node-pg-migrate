@@ -91,17 +91,29 @@ Use `rehash` to accept the generated up SQL for all applied migrations. A normal
 checked run requires a matching reference for each of them.
 
 ```typescript
-await runner({ ...options, direction: 'rehash', dryRun: true }); // Preview names
+await runner({ ...options, direction: 'rehash', dryRun: true, verbose: true });
 await runner({ ...options, direction: 'rehash' }); // Accept the baseline
 ```
 
-The result of `rehash` (including `dryRun`) lists the accepted or previewed migrations
-and returns an empty array when there is no applied history.
+The preview logs changed, missing, unsupported and unchanged hashes separately.
+Set `verbose: true` to include current up SQL for changed migrations. The result of
+`rehash` (including `dryRun`) lists the accepted or previewed migrations and returns
+an empty array when there is no applied history. An unchecked insert leaves the
+hash empty. See [Adopting or replacing the baseline](cli#adopting-or-replacing-the-baseline)
+for recovery.
+
 With a supplied client already in a transaction, `rehash` uses a savepoint
 for the update. Commit the surrounding transaction to publish the new hashes.
 On CockroachDB, initialize a legacy history using an idle connection so the new
-column can commit before updating it. Checked dry runs inside a caller-owned
-transaction use a savepoint and a disconnected migration builder.
+column can commit before updating it.
+
+Checking regenerates the up SQL of every applied migration. These actions must
+be deterministic and cannot use `pgm.db`. Explicit down actions can use the
+connection after verification. For a dry run that reads from a down action,
+supply an idle client or a database URL so the runner can start a read-only
+transaction. Inside an existing caller transaction a checked preview uses a
+savepoint and blocks direct database access, including reads in down actions.
+
 Use the same source and SQL-generation options as your deployments, including
 `migrations` for an in-memory map or `migrationLoaderStrategies` for grouped SQL.
 See [Migration integrity](cli#migration-integrity) for the hash format, deterministic

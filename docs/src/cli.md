@@ -186,19 +186,31 @@ selected. To enable checking in your CLI configuration, set `"check-integrity": 
 ### Adopting or replacing the baseline
 
 For a database with existing migrations, first restore or review the migration files,
-helpers and dependency versions you intend to trust. A row recorded without checking
-has no baseline. A normal checked run reports that separately from a changed or
-unrecognized hash and stops.
+helpers and dependency versions you intend to trust. A checked run reports all
+changed, missing and unsupported hashes together and stops before migrating.
+
+Keep checking enabled on every deployment. An unchecked `up`, including the up
+phase of `redo` or a fake application, records a row without a hash even if
+`migration_hash` already exists. The runner warns after the insert when it can
+inspect the column in the database catalog. A restricted role may miss this
+warning. The next checked run will still refuse the missing hash.
+
+To recover, review the whole history before accepting a new baseline.
 
 ```sh
-node-pg-migrate rehash --dry-run
+node-pg-migrate rehash --dry-run --verbose
 node-pg-migrate rehash
 node-pg-migrate up --check-integrity
 ```
 
-The preview lists the applied migrations whose SQL would be accepted. Run `rehash`
-when you intend to trust the current generated SQL for **every** applied migration.
-The same command initializes missing hashes and replaces existing ones. It generates
+The read-only preview groups applied migrations by **Changed**, **Missing hash**,
+**Unsupported hash format** and **Unchanged**. Verbose output (the CLI default)
+also shows the current generated up SQL for changed migrations. Use `--no-verbose`
+for names only. A missing or unsupported hash provides no comparable baseline.
+
+Run `rehash` only when you trust the current generated SQL for **every** applied
+migration. It initializes missing hashes and replaces existing ones, including
+unsupported formats, which produce a warning. It generates
 up SQL, preserves the history IDs, names and application times, and leaves pending
 migrations pending. Acceptance records your choice today. For a historical
 row, the SQL actually executed in the past cannot be recovered from that choice.
@@ -230,8 +242,13 @@ and loaders. For example, queue `pgm.sql('UPDATE jobs SET started_at = now()')`
 to evaluate the time when the statement runs. Embedding `new Date()` in the SQL
 from JavaScript would change the command on later checks.
 
-Direct queries via `pgm.db.query()` and `pgm.db.select()` are rejected during checked
-generation, including reads. JavaScript still runs with the permissions of your
+Checked `up` actions and `rehash` reject direct queries via `pgm.db.query()` and
+`pgm.db.select()`, including reads. Even a single applied `up` that uses these
+methods prevents verification and rehashing. There is no per-migration exemption.
+An explicit `down` action may use the database after verification. An inferred
+rollback still runs the `up` action in reverse mode.
+
+JavaScript still runs with the permissions of your
 process. File or network access, external database clients and other side effects
 in migration modules, factories, loaders or actions remain your responsibility.
 The CLI supports JS/TS and single-file SQL migrations. The programmatic API also
@@ -239,10 +256,15 @@ supports [grouped SQL](migration-loading-strategies) through its
 `migrationLoaderStrategies` option and [in-memory migration maps](api#in-memory-migrations).
 The same checks apply to their generated SQL.
 
-The CLI starts a new process on each invocation. In a long-lived application the
-built-in loader reloads transformed JS/TS on checked runs, while Node can cache
-natively loaded modules such as `.cjs`, `.mjs` and their dependencies. After
-editing a natively cached module, start a fresh process to verify the change.
+Checking and rehashing regenerate up SQL across the applied history, even when
+the run selects no new migrations. Allow extra time for large histories. The
+built-in JS/TS loader uses a dedicated [jiti](https://github.com/unjs/jiti)
+instance with `moduleCache: false` and `tryNative: false` for these runs.
+This reloads transformed modules. jiti can still load `.cjs`, `.mjs` and ESM
+`.js` files natively, so Node may cache them and their dependencies.
+
+The CLI starts a new process on each invocation. In a long-lived application,
+start a fresh process after editing a natively cached module.
 With an in-memory map or custom loader, provide the current actions and helpers.
 
 ### Execution modes
@@ -343,10 +365,11 @@ than by `node-pg-migrate` itself:
 - `--fake --dry-run` prints the `INSERT`/`DELETE` it would run and records nothing;
 - `--create-schema` and `--create-migrations-schema` report `> Would create schema ...`;
 - no [advisory lock](#configuration) is taken, so a dry run can never block a deployment;
-- a statement a migration issues itself - `pgm.db.query(...)` - is refused by the server.
+- the server refuses direct writes through `pgm.db.query(...)`.
 
-On a dry run without integrity checking, reading the database still works, so `pgm.db.select(...)` inside a migration behaves as
-usual.
+Direct reads still work during an unchecked dry run and in explicit `down`
+actions during a checked CLI preview. Checked `up` actions always run without
+database access.
 
 `redo --dry-run` prints the selected `down` migrations followed by the pending `up`
 migrations. It calculates the remaining migration history in memory without changing the

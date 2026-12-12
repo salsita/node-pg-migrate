@@ -126,6 +126,12 @@ Direct queries also run before the migration's own `BEGIN`, so unless migrations
 share a single transaction (`singleTransaction`, the CLI default), a write made
 with `pgm.db.query()` is not rolled back if a queued statement fails.
 
+With [integrity checking](../cli#migration-integrity), use queued operations
+throughout `up`. Verification and rehashing regenerate that SQL without a database
+connection. An explicit `down` action can still query the database after verification.
+See [checked previews](../api#migration-integrity) for the restrictions inside a
+caller-owned transaction.
+
 ## Using schemas
 
 Instead of passing string as name to `pgm` functions, you can pass an object with keys `schema` and `name`. E.g.
