@@ -783,14 +783,50 @@ async function ensureMigrationsTable(
   }
 }
 
-async function getRunMigrations(
+async function hasMigrationHashColumn(
   db: DBConnection,
   options: RunnerOption
-): Promise<string[]> {
-  return db.column(
-    nameColumn,
-    `SELECT ${nameColumn} FROM ${getMigrationTableName(options)} ORDER BY ${runOnColumn}, ${idColumn}`
+): Promise<boolean> {
+  const parameters = queryParameters();
+  const column = await db.select(
+    `SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = (SELECT c.oid ${ownMigrationsTable(options, parameters)}) AND attname = '${migrationHashColumn}' AND NOT attisdropped`,
+    parameters.values
   );
+  return column.length > 0;
+}
+
+async function shouldWarnAboutMissingHash(
+  db: DBConnection,
+  options: RunnerOption
+): Promise<boolean> {
+  // A failed catalog query can abort the caller's transaction. Unchecked
+  // writers need no SELECT privilege on the hash column or its metadata.
+  const access = await db.select(
+    "SELECT 1 WHERE pg_catalog.has_table_privilege('pg_catalog.pg_attribute', 'SELECT')"
+  );
+  return access.length > 0 && hasMigrationHashColumn(db, options);
+}
+
+/** Use one ordering policy for status, execution, integrity checks and both redo phases. */
+async function getRunMigrations(
+  db: DBConnection,
+  options: RunnerOption,
+  details: 'name' | 'status' | 'hash' = 'name'
+): Promise<HistoryEntry[]> {
+  const from = `FROM ${getMigrationTableName(options)} ORDER BY ${runOnColumn}, ${idColumn}`;
+  if (details === 'status') {
+    return (
+      await db.select({
+        text: `SELECT ${nameColumn}, floor(extract(epoch FROM ${runOnColumn}::timestamptz) * 1000) AS "runOn" ${from}`,
+        types: { getTypeParser: () => (value: string) => value },
+      })
+    ).map(({ name, runOn }: { name: string; runOn: string }) => ({
+      name,
+      runOn: new Date(Number(runOn)),
+    }));
+  }
+  const hash = details === 'hash' ? `, ${migrationHashColumn} AS hash` : '';
+  return db.select(`SELECT ${nameColumn}${hash} ${from}`);
 }
 
 /**
@@ -941,35 +977,18 @@ async function readMigrationHistory(
   purpose: 'run' | 'status'
 ): Promise<MigrationHistory> {
   const hasMigrationsTable = await migrationsTableExists(db, options);
-  let hasHashColumn = false;
-  let appliedMigrations: HistoryEntry[] = [];
-  if (hasMigrationsTable) {
-    if (purpose === 'status') {
-      appliedMigrations = (
-        await db.select({
-          text: `SELECT ${nameColumn}, floor(extract(epoch FROM ${runOnColumn}::timestamptz) * 1000) AS "runOn" FROM ${getMigrationTableName(options)} ORDER BY ${runOnColumn}, ${idColumn}`,
-          types: { getTypeParser: () => (value: string) => value },
-        })
-      ).map(({ name, runOn }: { name: string; runOn: string }) => ({
-        name,
-        runOn: new Date(Number(runOn)),
-      }));
-    } else if (options.checkIntegrity || options.direction === 'rehash') {
-      const parameters = queryParameters();
-      const column = await db.select(
-        `SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = (SELECT c.oid ${ownMigrationsTable(options, parameters)}) AND attname = '${migrationHashColumn}' AND NOT attisdropped`,
-        parameters.values
-      );
-      hasHashColumn = column.length > 0;
-      appliedMigrations = await db.select(
-        `SELECT ${nameColumn}, ${hasHashColumn ? migrationHashColumn : 'NULL'} AS hash FROM ${getMigrationTableName(options)} ORDER BY ${runOnColumn}, ${idColumn}`
-      );
-    } else {
-      appliedMigrations = (await getRunMigrations(db, options)).map((name) => ({
-        name,
-      }));
-    }
-  }
+  const hasHashColumn =
+    hasMigrationsTable &&
+    purpose === 'run' &&
+    (options.checkIntegrity || options.direction === 'rehash') &&
+    (await hasMigrationHashColumn(db, options));
+  const appliedMigrations = hasMigrationsTable
+    ? await getRunMigrations(
+        db,
+        options,
+        purpose === 'status' ? 'status' : hasHashColumn ? 'hash' : 'name'
+      )
+    : [];
   const history =
     appliedMigrations.length === 0
       ? await findHistoryElsewhere(db, options)
@@ -1342,8 +1361,19 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
       for (const migration of batch) {
         logger.info(`> - ${migration.name}`);
       }
+      const warnAboutHash =
+        batchDirection === 'up' &&
+        !dryRun &&
+        !options.checkIntegrity &&
+        hasMigrationsTable &&
+        (await shouldWarnAboutMissingHash(db, options));
       for (const migration of batch) {
         await migration[method](batchDirection);
+        if (warnAboutHash) {
+          logger.warn(
+            `> Recorded ${migration.name} without migration_hash. Review with rehash --dry-run before accepting a new baseline. Use --check-integrity on future runs.`
+          );
+        }
       }
     };
 
@@ -1364,7 +1394,7 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
         const reverted = new Set(toRun.map(({ name }) => name));
         const remainingNames = dryRun
           ? runNames.filter((name) => !reverted.has(name))
-          : await getRunMigrations(db, upOptions);
+          : (await getRunMigrations(db, upOptions)).map(({ name }) => name);
         // Reuse the definitions checked under the lock. Reverted rows must use their
         // verified up commands even when a factory returns different actions on reload.
         const upMigrations = options.checkIntegrity

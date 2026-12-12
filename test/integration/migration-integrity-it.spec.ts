@@ -7,7 +7,7 @@ import type {
   MigrationMap,
   RunnerOptionMigrations,
 } from '../../src';
-import { runner } from '../../src';
+import { getMigrationStatus, runner } from '../../src';
 import {
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
@@ -221,6 +221,134 @@ describe.each(PG_VERSIONS)(
           )
         ).rows
       ).toEqual([{ name: null }]);
+    });
+
+    it('warns on an unchecked insert, then requires explicit recovery of the missing hash', async () => {
+      const messages: string[] = [];
+      const log = (message: string) => {
+        messages.push(message);
+      };
+      const migrations: MigrationMap = {
+        '001_first': {
+          up: (pgm) => {
+            pgm.sql('SELECT 1');
+          },
+        },
+        '002_second': {
+          up: (pgm) => {
+            pgm.sql('SELECT 2');
+          },
+        },
+      };
+      await run(migrations, { count: 1 });
+      const [first] = await history();
+      const unchecked = { checkIntegrity: false, log };
+      await run(migrations, { ...unchecked, dryRun: true });
+      expect(messages.join('\n')).not.toContain('rehash');
+      await run(migrations, unchecked);
+      expect(messages.join('\n')).toMatch(
+        /002_second.*migration_hash.*rehash --dry-run/
+      );
+      const recorded = await history();
+      expect(recorded[0]).toEqual(first);
+      expect(recorded[1].hash).toBeNull();
+      await expect(run(migrations)).rejects.toThrow(
+        /Missing integrity hash.*002_second/
+      );
+      await run(migrations, { direction: 'rehash', dryRun: true, log });
+      expect(messages.join('\n')).toContain('Missing hash: 002_second');
+      expect(await history()).toEqual(recorded);
+      await run(migrations, { direction: 'rehash' });
+      await expect(run(migrations)).resolves.toEqual([]);
+      expect((await history())[0]).toEqual(first);
+
+      messages.length = 0;
+      await run(migrations, { ...unchecked, direction: 'redo', fake: true });
+      expect(
+        messages.filter((message) => message.includes('rehash --dry-run'))
+      ).toEqual([expect.stringMatching(/002_second.*migration_hash/)]);
+      expect((await history())[1].hash).toBeNull();
+    });
+
+    it('allows unchecked writes with restricted catalog and hash column access', async () => {
+      await run({}, { count: 0 });
+      await client.query('BEGIN');
+      try {
+        await client.query(`
+          CREATE ROLE limited_writer;
+          GRANT USAGE ON SCHEMA "app""data" TO limited_writer;
+          GRANT SELECT (id, name, run_on), INSERT (name, run_on) ON ${table} TO limited_writer;
+          GRANT USAGE ON ALL SEQUENCES IN SCHEMA "app""data" TO limited_writer;
+          SET LOCAL ROLE limited_writer;
+        `);
+        const messages: string[] = [];
+        const unchecked = {
+          checkIntegrity: false,
+          createSchema: false,
+          fake: true,
+          log: (message: string) => {
+            messages.push(message);
+          },
+        };
+        const actions = { up: () => {} };
+        await run({ '001_first': actions }, unchecked);
+        expect(messages.join('\n')).toMatch(/001_first.*migration_hash/);
+        await client.query(`
+          RESET ROLE;
+          REVOKE SELECT ON pg_catalog.pg_attribute FROM PUBLIC;
+          SET LOCAL ROLE limited_writer;
+        `);
+        messages.length = 0;
+        await run({ '001_first': actions, '002_second': actions }, unchecked);
+        expect(messages.join('\n')).not.toContain('rehash');
+        await client.query('RESET ROLE');
+        expect(await history()).toMatchObject([
+          { name: '001_first', hash: null },
+          { name: '002_second', hash: null },
+        ]);
+      } finally {
+        await client.query('ROLLBACK');
+      }
+      expect(await history()).toEqual([]);
+    });
+
+    it('uses the same history order for status, unchecked and checked rollback after a backwards clock jump', async () => {
+      const migrations: MigrationMap = {
+        '001_first': {
+          up: (pgm) => {
+            pgm.createTable('first', { id: 'id' });
+          },
+        },
+        '002_second': {
+          up: (pgm) => {
+            pgm.createTable('second', { id: 'id' });
+          },
+        },
+      };
+      await run(migrations);
+      await client.query(`UPDATE ${table} AS later
+        SET run_on = earlier.run_on - INTERVAL '1 microsecond'
+        FROM ${table} AS earlier
+        WHERE earlier.name = '001_first' AND later.name = '002_second'`);
+      const status = await getMigrationStatus({
+        dbClient: client,
+        migrations,
+        migrationsTable: 'history entries',
+        migrationsSchema: 'app"data',
+        log: () => {},
+      });
+      const before = await history();
+      for (const checkIntegrity of [false, true]) {
+        const reverted = await run(migrations, {
+          direction: 'down',
+          count: 1,
+          dryRun: true,
+          checkOrder: false,
+          checkIntegrity,
+        });
+        expect(reverted.map(({ name }) => name)).toEqual([status.at(-1)?.name]);
+      }
+      expect(await history()).toEqual(before);
     });
 
     it('preserves legacy records and replaces all references atomically even without singleTransaction', async () => {

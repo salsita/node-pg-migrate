@@ -22,6 +22,7 @@ function compactHash(...statements: string[]): string {
 interface Fixture {
   tableExists?: boolean;
   hashColumn?: boolean;
+  canInspect?: boolean;
   history?: Array<{ name: string; hash: string | null }>;
   failOn?: string;
 }
@@ -29,6 +30,7 @@ interface Fixture {
 function setup({
   tableExists = true,
   hashColumn = true,
+  canInspect = true,
   history = [],
   failOn,
 }: Fixture = {}) {
@@ -46,6 +48,10 @@ function setup({
       rows = [{ lockReleased: true }];
     } else if (sql.startsWith('SELECT 1 FROM pg_catalog.pg_class')) {
       rows = tableExists ? [{}] : [];
+    } else if (
+      sql.startsWith('SELECT 1 WHERE pg_catalog.has_table_privilege')
+    ) {
+      rows = canInspect ? [{}] : [];
     } else if (sql.startsWith('SELECT 1 FROM pg_catalog.pg_attribute')) {
       rows = hashColumn ? [{}] : [];
     } else if (sql.startsWith('SELECT 1 FROM pg_catalog.pg_constraint')) {
@@ -99,6 +105,57 @@ function setup({
 }
 
 describe('runner migration integrity', () => {
+  it.each([true, false])(
+    'warns on each unchecked insert without generating a baseline (fake: %s)',
+    async (fake) => {
+      const { run, writes, statements, logger, upFirst, upSecond } = setup();
+      await run({ checkIntegrity: false, fake });
+      expect(upFirst).toHaveBeenCalledTimes(fake ? 0 : 1);
+      expect(upSecond).toHaveBeenCalledTimes(fake ? 0 : 1);
+      expect(logger.warn.mock.calls).toEqual(
+        [first, second].map((name) => [
+          expect.stringMatching(
+            new RegExp(`${name}.*migration_hash.*rehash --dry-run`)
+          ),
+        ])
+      );
+      expect(writes()).toHaveLength(2);
+      expect(writes().join('\n')).not.toContain('migration_hash');
+      expect(
+        statements().filter((sql) =>
+          sql.includes('FROM pg_catalog.pg_attribute')
+        )
+      ).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    { hashColumn: false },
+    { tableExists: false },
+    { canInspect: false },
+  ])(
+    'allows an unchecked run without a visible hash column %j',
+    async (fixture) => {
+      const { run, writes, logger, statements } = setup(fixture);
+      await run({ checkIntegrity: false, count: 1 });
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(writes().at(-1)).toContain('INSERT INTO');
+      expect(
+        statements().join('\n').includes('FROM pg_catalog.pg_attribute')
+      ).toBe('hashColumn' in fixture);
+    }
+  );
+
+  it('does not warn when an unchecked migration is skipped, previewed or fails to insert', async () => {
+    const { run, logger } = setup({ failOn: 'INSERT' });
+    await run({ checkIntegrity: false, count: 0 });
+    await run({ checkIntegrity: false, dryRun: true });
+    await expect(run({ checkIntegrity: false })).rejects.toThrow(
+      'database rejected statement'
+    );
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
   it.each(['up', 'down', 'redo'] as const)(
     'reports all invalid baselines before executing a selected %s action',
     async (direction) => {
