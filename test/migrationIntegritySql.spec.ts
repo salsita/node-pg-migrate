@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
-import type { DBConnection } from '../src/db';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import type { MigrationBuilder } from '../src';
+import type { DB, DBConnection } from '../src/db';
 import type { LogFn } from '../src/logger';
 import type { MigrationAction } from '../src/migration';
 import { isMigrationHash, Migration } from '../src/migration';
@@ -30,6 +31,12 @@ function subject(
 }
 
 describe('migration SQL integrity', () => {
+  it('keeps the disconnected builder internal', () => {
+    expectTypeOf<
+      ConstructorParameters<typeof MigrationBuilder>[0]
+    >().toEqualTypeOf<DB>();
+  });
+
   it.each([true, false])(
     'hashes exactly the applied up commands with pretty=%s',
     async (pretty) => {
@@ -144,9 +151,9 @@ a  b$x$; -- comment
     }
   );
 
-  it.each(['up', 'down'] as const)(
-    'rejects suppressed direct access during %s',
-    async (direction) => {
+  it.each(['up', 'down', 'verify'] as const)(
+    'rejects suppressed direct access in an up action during %s',
+    async (operation) => {
       const action: MigrationAction = (pgm) => {
         try {
           void pgm.db.select('SELECT 1;');
@@ -155,13 +162,39 @@ a  b$x$; -- comment
         }
       };
       const { migration, query, select } = subject(action);
-      await expect(migration.apply(direction)).rejects.toThrow(
-        `0001_test used pgm.db during ${direction}`
+      await expect(
+        operation === 'verify'
+          ? migration.prepareIntegrityUp()
+          : migration.apply(operation)
+      ).rejects.toThrow(
+        `0001_test used pgm.db during ${operation === 'down' ? 'down' : 'up'}`
       );
       expect(query).not.toHaveBeenCalled();
       expect(select).not.toHaveBeenCalled();
     }
   );
+
+  it('uses the connected builder for explicit down actions', async () => {
+    const { migration, query, select } = subject(
+      () => {},
+      {},
+      async (pgm) => {
+        const [{ value }] = await pgm.db.select('SELECT 42 AS value');
+        await pgm.db.query('SELECT $1::int', [value]);
+        pgm.sql('SELECT 2;');
+      }
+    );
+    select.mockResolvedValueOnce([{ value: 42 }]);
+    await migration.apply('down');
+    expect(select).toHaveBeenCalledWith('SELECT 42 AS value');
+    expect(query.mock.calls).toEqual([
+      ['SELECT $1::int', [42]],
+      ['BEGIN;'],
+      ['SELECT 2;'],
+      [expect.stringContaining('DELETE FROM')],
+      ['COMMIT;'],
+    ]);
+  });
 
   it('ignores transaction controls when computing the fingerprint', async () => {
     const sql = 'SELECT 1;';

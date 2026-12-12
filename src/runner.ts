@@ -95,7 +95,8 @@ export interface RunnerOptionConfig {
   /**
    * Verify all applied migrations' generated up SQL before running up, down or redo.
    * Use direction 'rehash' to explicitly accept current definitions for existing history.
-   * Actions must be deterministic and must not access pgm.db.
+   * Up actions must be deterministic and must not access pgm.db.
+   * Explicit down actions may use pgm.db after verification.
    * @default false
    */
   checkIntegrity?: boolean;
@@ -992,11 +993,12 @@ async function readHistoryAndMigrations(
   db: DBConnection,
   options: RunnerOption,
   logger: Logger,
-  purpose: 'run' | 'status' = 'run'
+  purpose: 'run' | 'status',
+  migrationDb: DBConnection = db
 ): Promise<[MigrationHistory, Migration[]]> {
   const [history, migrations] = await Promise.allSettled([
     readMigrationHistory(db, options, purpose),
-    loadMigrations(db, options, logger),
+    loadMigrations(migrationDb, options, logger),
   ]);
 
   if (history.status === 'rejected') {
@@ -1230,9 +1232,16 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
       await assertTransactionIsEnforceable(db, dryRun, ddlAutocommit);
     }
 
+    let migrationDb = db;
     if (dryRun && callerTransaction && (options.checkIntegrity || rehash)) {
-      // Checked actions have no database handle and their queued SQL is only printed.
-      // Roll back session-local setup without ending the caller's transaction.
+      // A savepoint restores local setup but cannot enforce read-only access.
+      // Keep explicit down actions off the caller's connection as well.
+      const refuseAccess = (): never => {
+        throw new Error(
+          'Cannot use pgm.db during an integrity preview in a caller-owned transaction. Use an idle client to preview a down action that reads the database.'
+        );
+      };
+      migrationDb = { ...db, query: refuseAccess, select: refuseAccess };
       await db.query('SAVEPOINT pgm_integrity_preview');
       previewSavepoint = true;
     } else if (dryRun) {
@@ -1255,7 +1264,7 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
     const [
       { hasMigrationsTable, appliedMigrations, hasHashColumn },
       migrations,
-    ] = await readHistoryAndMigrations(db, options, logger);
+    ] = await readHistoryAndMigrations(db, options, logger, 'run', migrationDb);
     const runNames = appliedMigrations.map(({ name }) => name);
 
     if (options.checkIntegrity || options.direction === 'rehash') {

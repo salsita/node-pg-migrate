@@ -1,4 +1,5 @@
 import type { DB } from './db';
+import { DisconnectedDB } from './db';
 import type { Logger } from './logger';
 import type { MigrationOptions } from './migrationOptions';
 import * as casts from './operations/casts';
@@ -857,7 +858,7 @@ export class MigrationBuilder {
   private _useTransaction: boolean;
 
   constructor(
-    db: DB | (() => never),
+    db: DB,
     typeShorthands: ColumnDefinitions | undefined,
     shouldDecamelize: boolean,
     logger: Logger,
@@ -1032,9 +1033,10 @@ export class MigrationBuilder {
     // `db.query` and `db.select` are standalone closures created by `db()`,
     // not bound methods, so unbinding them here is safe.
     /* oxlint-disable typescript/unbound-method */
+    // The guard must see even a caught attempt to query in reverse mode.
     this.db =
-      typeof db === 'function'
-        ? { query: db, select: db }
+      db instanceof DisconnectedDB
+        ? db
         : { query: wrapDB(db.query), select: wrapDB(db.select) };
     /* oxlint-enable typescript/unbound-method */
   }

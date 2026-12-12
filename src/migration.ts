@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { cwd } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import type { DB, DBConnection } from './db';
+import { DisconnectedDB } from './db';
 import type { Logger } from './logger';
 import { MigrationBuilder } from './migrationBuilder';
 import type { ColumnDefinitions } from './operations/tables';
@@ -479,7 +480,7 @@ export class Migration implements RunMigration {
 
   private createBuilder(
     direction: MigrationDirection,
-    db: DB | (() => never),
+    db: DB,
     pretty: boolean
   ): MigrationBuilder {
     const pgm = new MigrationBuilder(
@@ -507,7 +508,11 @@ export class Migration implements RunMigration {
       );
       throw directAccess;
     };
-    const pgm = this.createBuilder(direction, refuseDbAccess, pretty);
+    const pgm = this.createBuilder(
+      direction,
+      new DisconnectedDB(refuseDbAccess),
+      pretty
+    );
     const plan = await collectSql(action, pgm);
     // Catching the error inside the action cannot make this migration verifiable.
     if (directAccess) {
@@ -563,9 +568,12 @@ export class Migration implements RunMigration {
           this.applySteps(direction, plan, plan.hash)
         );
       }
-      return this.prepareIntegrity(action, direction, pretty).then((plan) =>
-        this.applySteps(direction, plan)
-      );
+      // An inferred down executes the up action in reverse mode.
+      if (this._isInferredDown(direction)) {
+        return this.prepareIntegrity(action, direction, pretty).then((plan) =>
+          this.applySteps(direction, plan)
+        );
+      }
     }
     return this._apply(
       action,

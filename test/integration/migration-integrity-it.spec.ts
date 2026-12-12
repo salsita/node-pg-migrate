@@ -2,7 +2,11 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { MigrationMap, RunnerOptionMigrations } from '../../src';
+import type {
+  MigrationBuilder,
+  MigrationMap,
+  RunnerOptionMigrations,
+} from '../../src';
 import { runner } from '../../src';
 import {
   INTEGRATION_TIMEOUT,
@@ -122,6 +126,101 @@ describe.each(PG_VERSIONS)(
         '001_values',
         '002_pending',
       ]);
+    });
+
+    it('connects down actions only after verification and runs standalone previews read-only', async () => {
+      const reads: string[] = [];
+      const migrations: MigrationMap = {
+        '001_data': {
+          up: (pgm) => {
+            pgm.sql('CREATE TABLE data AS SELECT 7 AS value');
+          },
+          down: async (pgm) => {
+            const [{ value, mode }] = await pgm.db.select(
+              "SELECT value, current_setting('transaction_read_only') AS mode FROM data"
+            );
+            reads.push(mode);
+            const locks = await pgm.db.select(
+              "SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'"
+            );
+            expect(locks).toHaveLength(mode === 'on' ? 0 : 1);
+            if (value === 7) {
+              pgm.dropTable('data');
+            }
+          },
+        },
+      };
+      await run(migrations);
+      const initial = await history();
+      await run(migrations, { direction: 'redo', dryRun: true });
+      expect(reads).toEqual(['on']);
+      expect(await history()).toEqual(initial);
+      await run(migrations, { direction: 'redo', singleTransaction: true });
+      expect(reads).toEqual(['on', 'off']);
+      expect((await history())[0].hash).toBe(initial[0].hash);
+      await run(migrations, { direction: 'down' });
+      expect(reads).toEqual(['on', 'off', 'off']);
+      expect(await history()).toEqual([]);
+    });
+
+    it('protects the caller and rejects direct writes during checked down and redo previews', async () => {
+      const up = (pgm: MigrationBuilder) => {
+        pgm.sql('CREATE TABLE data AS SELECT 1 AS value');
+      };
+      const migrations: MigrationMap = {
+        '001_values': {
+          up,
+          down: async (pgm) => {
+            await pgm.db.query('UPDATE data SET value = 2');
+          },
+        },
+      };
+      await run(migrations);
+      const initial = await history();
+      await expect(
+        run(migrations, { direction: 'down', dryRun: true })
+      ).rejects.toThrow(/read-only transaction/);
+      await client.query('BEGIN');
+      try {
+        await client.query('SET LOCAL search_path TO pg_catalog');
+        await client.query('CREATE TEMP TABLE caller_data (value integer)');
+        await client.query('INSERT INTO caller_data VALUES (7)');
+        for (const direction of ['down', 'redo'] as const) {
+          await expect(
+            run(migrations, { direction, dryRun: true })
+          ).rejects.toThrow(/pgm\.db.*caller/i);
+          expect((await client.query('SHOW search_path')).rows).toEqual([
+            { search_path: 'pg_catalog' },
+          ]);
+          expect(
+            (await client.query('SELECT * FROM caller_data')).rows
+          ).toEqual([{ value: 7 }]);
+        }
+        const queued: MigrationMap = {
+          '001_values': {
+            up,
+            down: (pgm) => {
+              pgm.dropTable('data');
+            },
+          },
+        };
+        await run(queued, { direction: 'redo', dryRun: true });
+        expect(await history()).toEqual(initial);
+        expect(
+          (await client.query('SELECT value FROM "app""data".data')).rows
+        ).toEqual([{ value: 1 }]);
+        await client.query('INSERT INTO caller_data VALUES (8)');
+      } finally {
+        await client.query('ROLLBACK');
+      }
+      expect(await history()).toEqual(initial);
+      expect(
+        (
+          await client.query(
+            "SELECT to_regclass('pg_temp.caller_data') AS name"
+          )
+        ).rows
+      ).toEqual([{ name: null }]);
     });
 
     it('preserves legacy records and replaces all references atomically even without singleTransaction', async () => {
