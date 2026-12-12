@@ -480,12 +480,13 @@ async function lock(
   advisoryLockMode: AdvisoryLockMode = 'fail'
 ): Promise<void> {
   if (advisoryLockMode === 'wait') {
-    await db.query(`SELECT pg_advisory_lock(${lockValue})`);
+    await db.query('SELECT pg_advisory_lock($1)', [lockValue]);
     return;
   }
 
   const [result] = await db.select(
-    `SELECT pg_try_advisory_lock(${lockValue}) AS "lockObtained"`
+    'SELECT pg_try_advisory_lock($1) AS "lockObtained"',
+    [lockValue]
   );
 
   if (!result.lockObtained) {
@@ -500,7 +501,8 @@ async function unlock(
   lockValue: number = PG_MIGRATE_LOCK_ID
 ): Promise<void> {
   const [result] = await db.select(
-    `SELECT pg_advisory_unlock(${lockValue}) AS "lockReleased"`
+    'SELECT pg_advisory_unlock($1) AS "lockReleased"',
+    [lockValue]
   );
 
   if (!result.lockReleased) {
