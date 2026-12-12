@@ -183,6 +183,20 @@ describe('structured constraints', () => {
     );
   });
 
+  it('reverses inferred names when the legacy positional name is empty', () => {
+    const add = addConstraint(options2);
+    const options = {
+      unique: 'externalId',
+      foreignKeys: { columns: 'parentId', references: 'parents' },
+    };
+    expect(add('child', '', options)).toContain(
+      'ADD CONSTRAINT "child_uniq_external_id" UNIQUE ("external_id"), ADD CONSTRAINT "child_fk_parent_id" FOREIGN KEY ("parent_id")'
+    );
+    expect(add.reverse('child', '', options)).toBe(
+      'ALTER TABLE "child" DROP CONSTRAINT "child_fk_parent_id";\nALTER TABLE "child" DROP CONSTRAINT "child_uniq_external_id";'
+    );
+  });
+
   it('disambiguates names for two structured checks and applies both comments', () => {
     const sql = createTable(options2)(
       'orderItems',

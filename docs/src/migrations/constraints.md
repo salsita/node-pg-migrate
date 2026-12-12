@@ -58,7 +58,8 @@ typed entries. A single entry cannot combine different constraint types.
 
 PK, UNIQUE, FK and EXCLUDE accept `deferrable: true`, which defaults to
 `INITIALLY IMMEDIATE`. Add `deferred: true` to check the constraint at commit
-by default. PostgreSQL checks CHECK constraints immediately.
+by default. PostgreSQL checks CHECK constraints immediately. An explicit
+`deferrable: false` on a CHECK has no effect. Other timing options are rejected.
 
 PostgreSQL can combine equivalent PRIMARY KEY and UNIQUE indexes in a single
 table definition and retain only one constraint name. The builder rejects
@@ -71,21 +72,27 @@ additional ones with separate `ALTER TABLE` statements so PostgreSQL retains
 each name and comment. This combination requires an unconditional
 `createTable`, since `ifNotExists` guards only the initial statement.
 
-PK and UNIQUE accept an `index` object with `include`, `storageParameters`
-and `tablespace`. For example, `{ unique: 'email', index: { include: 'id' } }`
-enforces uniqueness on email and includes id in the index. In `addConstraint`
+PRIMARY KEY and UNIQUE accept `index.storageParameters` and `index.tablespace`.
+Only a table-level key can use `index.include`. For example,
+`{ unique: 'email', index: { include: 'id' } }` in the table's `constraints`
+array enforces uniqueness on email and includes id in the index. In `addConstraint`
 you can instead specify `{ type: 'UNIQUE', usingIndex: 'email_idx' }` to attach
 an eligible existing unique index. PostgreSQL transfers ownership of the index
 to the constraint. Write an explicit down migration for this form, since
 dropping the constraint also removes the index.
 
 Structured definitions generate a name when you omit one. That name is used
-in comments and automatic reversal. When generated names repeat within one operation,
-the next available suffix is used. An explicit name already used by an earlier
-definition is an error, including after decamelization. Give constraints explicit names when
-separate operations would generate the same name. The legacy three-argument
-form below remains available, including raw SQL. A raw SQL constraint requires
-an explicit down migration.
+in comments and automatic reversal. Long generated names keep a type label
+and a hash within PostgreSQL's 63-byte limit. When generated names repeat
+within one operation, the builder adds a numeric suffix. Reusing an explicit
+name raises an error, including after decamelization. Give constraints explicit
+names when separate operations would generate the same name.
+
+The legacy three-argument form below remains available, including raw SQL.
+A raw SQL constraint requires an explicit down migration.
+
+Use structured constraint comments only without `ifNotExists`. If PostgreSQL
+skips the table or column, it also skips creating its constraints.
 
 See the PostgreSQL manuals for [constraint syntax](https://www.postgresql.org/docs/current/sql-createtable.html)
 and [attaching an existing index](https://www.postgresql.org/docs/current/sql-altertable.html).
@@ -120,9 +127,11 @@ and [attaching an existing index](https://www.postgresql.org/docs/current/sql-al
 | `comment`     | `string`                                                 | Comment on a singular, named constraint                                 |
 | `foreignKeys` | `object` or `array of objects`                           | Foreign keys specification -- see [foreign keys section](#foreign-keys) |
 
-The legacy `foreignKeys` option is deprecated. Existing migrations keep their
-SQL. For new definitions, put each foreign key in its own structured entry
-with `references`, `name` and `comment`.
+The legacy `foreignKeys` option is deprecated. For new definitions, put each
+foreign key in its own structured entry with `references`, `name` and `comment`.
+Automatic rollback of the three-argument form uses each foreign key's
+`referencesConstraintName` when provided. An empty positional name (`''`)
+uses the names inferred when the constraints were added.
 
 #### Foreign Keys
 

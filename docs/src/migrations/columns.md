@@ -79,11 +79,19 @@ For an explicitly typed in-memory map with nested shorthand objects, use
 `MigrationMap<ColumnDefinitionsInput>`. Existing annotations of `ColumnDefinition`
 and `TableOptions` retain their original property types.
 
+Inline PRIMARY KEY and UNIQUE constraints support `index.storageParameters`
+and `index.tablespace`. To include other columns in the index, define a
+[table constraint](constraints.md#structured-constraints) with `index.include`.
+
 An EXCLUDE on a new column produces a table-level action. In `addColumns`,
-use it without `ifNotExists` so the added column and the constraint can be
-created together. When an existing column is skipped, any constraint comments
-still run and require the named constraints to exist. See [structured constraints](constraints.md#structured-constraints)
-for the supported options.
+use it without `ifNotExists` so the column and the constraint are created
+together. Both `createTable` and `addColumns` reject structured constraint
+comments with `ifNotExists`. The separate `COMMENT ON CONSTRAINT` statement
+could otherwise refer to a missing constraint when creation is skipped.
+
+For compatibility, multiple `primaryKey: true` flags in `addColumns` do not
+create a composite primary key. After adding the columns, use
+`pgm.addConstraint('items', { primaryKey: ['a', 'b'] })` to define the key.
 
 ### Default values
 

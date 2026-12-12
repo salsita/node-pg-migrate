@@ -53,7 +53,7 @@ export function addColumns(
       columns: columnLines,
       constraints,
       comments: columnComments,
-    } = parseColumns(tableName, columns, mOptions);
+    } = parseColumns(tableName, columns, mOptions, { ifNotExists });
     if (ifNotExists && constraints.length > 0) {
       throw new TypeError(
         'IF NOT EXISTS cannot guard table constraints promoted by addColumns'

@@ -372,9 +372,11 @@ export function parseColumns(
   mOptions: MigrationOptions,
   {
     tableConstraints,
+    ifNotExists = false,
     namesOnly = false,
   }: {
     tableConstraints?: TableOptionsInput['constraints'];
+    ifNotExists?: boolean;
     namesOnly?: boolean;
   } = {}
 ): {
@@ -403,16 +405,17 @@ export function parseColumns(
     entries.some(
       ([, column]) => column.constraints && column.constraints.length > 0
     );
-  const renderer = createConstraintRenderer(tableName, mOptions, { namesOnly });
+  const renderer = createConstraintRenderer(tableName, mOptions, {
+    namesOnly,
+    ifNotExists,
+  });
   const primaryColumns = entries
     .filter(([, { primaryKey }]) => Boolean(primaryKey))
     .map(([columnName]) => columnName);
   const multiplePrimaryColumns = primaryColumns.length > 1;
 
-  if (
-    multiplePrimaryColumns &&
-    (tableConstraints !== undefined || hasStructured)
-  ) {
+  // Only createTable infers a composite key from multiple legacy column flags.
+  if (multiplePrimaryColumns && tableConstraints !== undefined) {
     if (Object.hasOwn(legacy, 'primaryKey')) {
       throw new Error(
         'There is duplicate constraint definition in table and columns options: primaryKey'

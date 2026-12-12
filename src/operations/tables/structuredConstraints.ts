@@ -249,7 +249,10 @@ export interface ConstraintRenderer {
 export function createConstraintRenderer(
   table: Name,
   mOptions: MigrationOptions,
-  { namesOnly = false }: { namesOnly?: boolean } = {}
+  {
+    namesOnly = false,
+    ifNotExists = false,
+  }: { namesOnly?: boolean; ifNotExists?: boolean } = {}
 ): ConstraintRenderer {
   const names = new Set<string>();
   const keys = new Set<string>();
@@ -289,7 +292,11 @@ export function createConstraintRenderer(
     hasPrimaryKey = true;
   }
 
-  function allocateName(explicit: string | undefined, base: string): string {
+  function allocateName(
+    explicit: string | undefined,
+    type: ConstraintType,
+    columns: string[]
+  ): string {
     if (explicit !== undefined) {
       identifier(explicit, 'constraint name');
       if (names.has(truncateIdentifier(normalized(explicit)))) {
@@ -298,17 +305,21 @@ export function createConstraintRenderer(
       reserve(explicit);
       return explicit;
     }
-    let stem = normalized(base);
+    const tableName = getNameString(table);
+    const label = suffixes[type];
+    let stem = normalized([tableName, label, ...columns].join('_'));
+    let suffix = '';
     if (Buffer.byteLength(stem) > 63) {
-      // A long table name alone can exhaust the limit. Keep the distinction
-      // between its primary/unique index and the table (also a relation).
+      // Keep the type and full hash visible even when an ordinal is needed.
       const hash = createHash('sha256').update(stem).digest('hex').slice(0, 8);
-      stem = `${truncateIdentifier(stem, 54)}_${hash}`;
+      stem = normalized([tableName, ...columns].join('_'));
+      suffix = `_${label}_${hash}`;
     }
-    let name = stem;
+    const withEnding = (ending: string) =>
+      truncateIdentifier(stem, 63 - ending.length) + ending;
+    let name = suffix ? withEnding(suffix) : stem;
     for (let ordinal = 2; names.has(name); ordinal += 1) {
-      const suffix = `_${ordinal}`;
-      name = truncateIdentifier(stem, 63 - suffix.length) + suffix;
+      name = withEnding(`${suffix}_${ordinal}`);
     }
     names.add(name);
     return name;
@@ -335,6 +346,8 @@ export function createConstraintRenderer(
     const allowed = ['type', 'name', 'comment'];
     if (type !== 'CHECK') {
       allowed.push('deferrable', 'deferred');
+    } else if (definition.deferrable === false) {
+      allowed.push('deferrable');
     }
 
     let body = '';
@@ -369,6 +382,10 @@ export function createConstraintRenderer(
           columns = identifiers(
             'columns' in definition ? definition.columns : definition[key],
             `${type} columns`
+          );
+        } else if (definition.index?.include !== undefined) {
+          throw new TypeError(
+            'index.include requires a table-level PRIMARY KEY or UNIQUE constraint'
           );
         } else if (key in definition && definition[key] !== true) {
           throw new TypeError(`Column shorthand "${key}" must be true`);
@@ -475,11 +492,16 @@ export function createConstraintRenderer(
       throw new TypeError('constraint comment must be a string or null');
     }
 
-    const parts = [getNameString(table), suffixes[type]];
-    if (type !== 'PRIMARY KEY') {
-      parts.push(...columns);
+    if (ifNotExists && comment !== undefined) {
+      throw new TypeError(
+        'IF NOT EXISTS cannot guard separate constraint comments'
+      );
     }
-    const name = allocateName(definition.name ?? usingIndex, parts.join('_'));
+    const name = allocateName(
+      definition.name ?? usingIndex,
+      type,
+      type === 'PRIMARY KEY' ? [] : columns
+    );
     const nameSql = literal(name);
     return {
       type,

@@ -56,6 +56,7 @@ export function createTable(mOptions: MigrationOptions): CreateTableOperation {
       comments,
     } = parseColumns(tableName, columns, mOptions, {
       tableConstraints: optionsConstraints,
+      ifNotExists,
     });
     const tableDefinition = [
       ...columnLines,

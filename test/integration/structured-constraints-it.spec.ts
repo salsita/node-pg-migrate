@@ -249,6 +249,84 @@ describe.each(PG_VERSIONS)(
       ).toEqual([{ name: null }]);
     });
 
+    it('keeps long generated names and distinguishes inline and table index options', async () => {
+      const table = '表'.repeat(20);
+      const index = {
+        storageParameters: { fillfactor: 80 },
+        tablespace: 'pg_default',
+      };
+      const migrations: MigrationMap = {
+        '1000000000000_keys': {
+          up: (pgm) => {
+            pgm.createTable(table, {
+              id: { type: 'integer', primaryKey: { index } },
+              code: 'text',
+            });
+          },
+        },
+        '1000000000001_more_keys': {
+          up: (pgm) => {
+            pgm.addColumns(table, {
+              alias: {
+                type: 'text',
+                constraints: [
+                  { type: 'UNIQUE', index },
+                  { check: "alias <> ''", deferrable: false, comment: 'alias' },
+                ],
+              },
+            });
+            pgm.addConstraint(table, {
+              unique: 'code',
+              index: { include: 'id' },
+            });
+          },
+        },
+      };
+      const options = {
+        databaseUrl: container.getConnectionUri(),
+        migrations,
+        migrationsTable: 'key_migrations',
+        migrationsSchema: 'public',
+        log: () => {},
+      };
+      const catalog = async () =>
+        (
+          await client.query({
+            rowMode: 'array',
+            text: `SELECT c.conname, i.indnatts, r.reloptions, obj_description(c.oid, 'pg_constraint')
+                 FROM pg_constraint c
+                 LEFT JOIN pg_index i ON i.indexrelid = c.conindid
+                 LEFT JOIN pg_class r ON r.oid = c.conindid
+                 WHERE c.conrelid = $1::regclass AND c.contype IN ('p','u','c')
+                 ORDER BY c.contype, i.indnatts`,
+            values: [table],
+          })
+        ).rows;
+      await runner({ ...options, direction: 'up' });
+      const applied = await catalog();
+      expect(applied).toEqual([
+        [expect.stringMatching(/_chck_[a-f0-9]{8}$/), null, null, 'alias'],
+        [
+          expect.stringMatching(/_pkey_[a-f0-9]{8}$/),
+          1,
+          ['fillfactor=80'],
+          null,
+        ],
+        [
+          expect.stringMatching(/_uniq_[a-f0-9]{8}$/),
+          1,
+          ['fillfactor=80'],
+          null,
+        ],
+        [expect.stringMatching(/_uniq_[a-f0-9]{8}$/), 2, null, null],
+      ]);
+      await runner({ ...options, direction: 'redo', count: 1 });
+      expect(await catalog()).toEqual(applied);
+      await runner({ ...options, direction: 'down', count: 1 });
+      expect(await catalog()).toEqual([applied[1]]);
+      await runner({ ...options, direction: 'down', count: 1 });
+    });
+
     it('keeps the names and comments of equivalent exclusion constraints', async () => {
       const exclusion = (name: string) => ({
         type: 'EXCLUDE' as const,

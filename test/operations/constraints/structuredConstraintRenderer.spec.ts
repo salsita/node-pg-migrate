@@ -61,6 +61,8 @@ describe('structured constraint rendering', () => {
     const { reserve, render } = createConstraintRenderer(table, options2);
     const first = render({ check: 'true' }, 'table').name;
     const second = render({ check: 'false' }, 'table').name;
+    expect(first).toMatch(/_chck_[a-f0-9]{8}$/);
+    expect(second).toMatch(/_chck_[a-f0-9]{8}_2$/);
     for (const name of [first, second]) {
       expect(Buffer.byteLength(name)).toBeLessThanOrEqual(63);
       expect(name).not.toBe(table);
@@ -80,6 +82,13 @@ describe('structured constraint rendering', () => {
     reserve(`${table}a`);
     expect(() => render({ check: 'true', name: `${table}b` }, 'table')).toThrow(
       /duplicate constraint name/i
+    );
+  });
+
+  it('accepts explicit deferrable false on CHECK without adding a timing clause', () => {
+    const { render } = createConstraintRenderer('t', options1);
+    expect(render({ check: 'true', deferrable: false }, 'table').sql).toBe(
+      'CONSTRAINT "t_chck" CHECK (true)'
     );
   });
 
@@ -145,7 +154,12 @@ describe('structured constraint rendering', () => {
     [{ type: 'UNIQUE', check: 'x' }, /exactly one/i],
     [{ unique: 'id', columns: 'other' }, /once/i],
     [{ check: 'x', expression: 'y' }, /once/i],
-    [{ check: 'x', deferrable: false }, /does not support.*deferrable/i],
+    [{ check: 'x', deferrable: true }, /does not support.*deferrable/i],
+    [{ check: 'x', deferrable: 'false' }, /does not support.*deferrable/i],
+    [
+      { check: 'x', deferrable: false, deferred: true },
+      /does not support.*deferred/i,
+    ],
     [{ exclude: ' ' }, /expression.*non-empty/i],
     [{ unique: [] }, /at least one column/i],
     [{ unique: 'x\0y' }, /identifier/i],

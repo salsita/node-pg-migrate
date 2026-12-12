@@ -7,6 +7,88 @@ import {
 } from '../../presetMigrationOptions';
 
 describe('column constraint shorthands', () => {
+  const coveringIndex = { include: 'a', storageParameters: { fillfactor: 80 } };
+  it.each([
+    { constraints: [{ type: 'PRIMARY KEY', index: coveringIndex }] },
+    { constraints: [{ type: 'UNIQUE', index: coveringIndex }] },
+    { constraints: [{ primaryKey: true, index: coveringIndex }] },
+    { constraints: [{ unique: true, index: coveringIndex }] },
+    { primaryKey: { index: coveringIndex } },
+    { unique: { index: coveringIndex } },
+  ])('rejects column index.include after shorthand expansion (%j)', (input) => {
+    const column = { type: 'integer', ...input };
+    const options = {
+      ...options1,
+      typeShorthands: { alias: 'key', key: column },
+    };
+    for (const operation of [createTable, addColumns]) {
+      // Exercise JavaScript callers, both directly and through a type shorthand.
+      const apply = Reflect.apply(operation, undefined, [options]);
+      for (const b of [column, 'alias']) {
+        expect(() =>
+          Reflect.apply(apply, undefined, ['t', { a: 'integer', b }])
+        ).toThrow(/index\.include.*table-level/);
+      }
+    }
+  });
+
+  it.each([createTable, addColumns])(
+    'allows inline storage parameters and tablespaces in $name',
+    (operation) => {
+      const index = {
+        storageParameters: { fillfactor: 80 },
+        tablespace: 'pg_default',
+      };
+      const sql = operation(options1)('t', {
+        a: { type: 'integer', primaryKey: { index } },
+        b: { type: 'integer', constraints: [{ unique: true, index }] },
+      });
+      for (const key of ['PRIMARY KEY', 'UNIQUE']) {
+        expect(sql).toContain(
+          `${key} WITH ("fillfactor" = 80) USING INDEX TABLESPACE "pg_default"`
+        );
+      }
+    }
+  );
+
+  it.each([createTable, addColumns])(
+    'rejects guarded structured constraint comments in $name and preserves column comments',
+    (operation) => {
+      const apply = operation({
+        ...options1,
+        typeShorthands: {
+          annotated: { type: 'integer', unique: { comment: 'unique id' } },
+        },
+      });
+      const options = { ifNotExists: true };
+      for (const a of [
+        'annotated',
+        { type: 'integer', constraints: [{ check: 'a > 0', comment: null }] },
+        { type: 'integer', primaryKey: { comment: '' } },
+      ]) {
+        expect(() => apply('t', { a }, options)).toThrow(
+          /IF NOT EXISTS.*constraint comments/
+        );
+      }
+      expect(
+        apply('t', { a: { type: 'integer', comment: 'id' } }, options)
+      ).toContain('COMMENT ON COLUMN "t"."a"');
+    }
+  );
+
+  it('rejects comments on guarded table constraints', () => {
+    expect(() =>
+      createTable(options1)(
+        't',
+        { id: 'integer' },
+        {
+          constraints: [{ primaryKey: 'id', comment: 'id' }],
+          ifNotExists: true,
+        }
+      )
+    ).toThrow(/IF NOT EXISTS.*constraint comments/);
+  });
+
   it('preserves legacy clauses, NULL options and reference objects with additional metadata', () => {
     const references = {
       name: 'Target',
@@ -113,7 +195,7 @@ describe('column constraint shorthands', () => {
     expect(check).toHaveBeenCalledExactlyOnceWith('"code"');
   });
 
-  it('retains the legacy addColumns SQL and emits an inferred composite key alongside new constraints', () => {
+  it('keeps legacy primary key flags independent of structured constraints in addColumns', () => {
     const columns = { a: 'id', b: { type: 'integer', primaryKey: true } };
     const operation = addColumns(options1);
     expect(operation('items', columns)).toBe(
@@ -123,11 +205,19 @@ describe('column constraint shorthands', () => {
       ...columns,
       note: { type: 'text', unique: { name: 'note_key' } },
     };
-    expect(operation('items', mixed)).toContain(
-      'ADD CONSTRAINT "items_pkey" PRIMARY KEY ("a", "b")'
+    expect(operation('items', mixed)).toBe(
+      'ALTER TABLE "items" ADD "a" serial, ADD "b" integer, ADD "note" text CONSTRAINT "note_key" UNIQUE;'
     );
-    expect(() => operation('items', mixed, { ifNotExists: true })).toThrow(
-      /IF NOT EXISTS/
+    expect(operation('items', mixed, { ifNotExists: true })).toBe(
+      'ALTER TABLE "items" ADD IF NOT EXISTS "a" serial, ADD IF NOT EXISTS "b" integer, ADD IF NOT EXISTS "note" text CONSTRAINT "note_key" UNIQUE;'
+    );
+    const checked = {
+      ...columns,
+      b: { ...columns.b, constraints: [{ check: 'b > 0' }] },
+    };
+    expect(operation('items', checked)).not.toContain('PRIMARY KEY');
+    expect(createTable(options1)('items', checked)).toContain(
+      'CONSTRAINT "items_pkey" PRIMARY KEY ("a", "b")'
     );
   });
 

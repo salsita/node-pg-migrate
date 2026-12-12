@@ -94,6 +94,38 @@ export function checkConstraintTypes(
   };
   pgm.addConstraint('accounts', attach);
 
+  const index = { storageParameters: { fillfactor: 80 }, tablespace: 'fast' };
+  const covering = { ...index, include: 'id' };
+  pgm.addConstraint('accounts', { unique: 'email', index: covering });
+  pgm.addColumns('accounts', {
+    code: { type: 'integer', unique: { index } },
+    score: {
+      type: 'integer',
+      check: { expression: 'score > 0', deferrable: false },
+    },
+  });
+  pgm.createTable('keys', {
+    // @ts-expect-error A column-level PRIMARY KEY cannot include other columns.
+    id: { type: 'integer', primaryKey: { index: covering } },
+    code: {
+      type: 'integer',
+      // @ts-expect-error Column UNIQUE cannot use INCLUDE, even in a variable.
+      constraints: [{ type: 'UNIQUE', index: covering }],
+    },
+  });
+  pgm.addColumns('accounts', {
+    // @ts-expect-error Use a table-level UNIQUE for an INCLUDE index.
+    alias: { type: 'text', unique: { index: { include: 'id' } } },
+  });
+  const shorthands: ColumnDefinitionsInput = {
+    key: {
+      type: 'integer',
+      // @ts-expect-error Shorthands also represent column constraints.
+      constraints: [{ primaryKey: true, index: covering }],
+    },
+  };
+  pgm.addColumns('keys', shorthands);
+
   // @ts-expect-error: CHECK constraints cannot be deferred.
   pgm.addConstraint('accounts', {
     type: 'CHECK',

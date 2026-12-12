@@ -16,16 +16,22 @@ interface Timing {
 
 /** Index parameters accepted by PRIMARY KEY and UNIQUE constraint definitions. */
 export interface ConstraintIndexOptions {
+  /** Additional columns in a table-level PRIMARY KEY or UNIQUE index. */
   include?: Columns;
   storageParameters?: IndexStorageParameters;
   tablespace?: string;
 }
 
 type KeyOptions = Timing & { index?: ConstraintIndexOptions };
+type ColumnKeyOptions = Timing & {
+  index?: ConstraintIndexOptions & { include?: never };
+};
 type ForeignOptions = Timing &
   Pick<ReferencesOptions, 'match' | 'onDelete' | 'onUpdate'>;
 
-type Check<E> = { type: 'CHECK'; expression: E } | { type?: 'CHECK'; check: E };
+type CheckOptions = { deferrable?: false };
+type Check<E> = CheckOptions &
+  ({ type: 'CHECK'; expression: E } | { type?: 'CHECK'; check: E });
 
 type ExcludeExpression = Timing &
   (
@@ -69,7 +75,10 @@ export type TableConstraint = OneConstraint<TableDefinition> & {
 
 /** One constraint on the enclosing column, including reusable CHECK callbacks. */
 export type ColumnConstraint = OneConstraint<
-  Check<ColumnCheck> | ExcludeExpression | (ColumnKey & KeyOptions) | ForeignKey
+  | Check<ColumnCheck>
+  | ExcludeExpression
+  | (ColumnKey & ColumnKeyOptions)
+  | ForeignKey
 > & { columns?: never; usingIndex?: never };
 
 /** Constraints accepted by addConstraint, which may also adopt a unique index. */
@@ -83,10 +92,12 @@ export type AddTableConstraint = OneConstraint<
 
 /** Expanded options under the constraint's shorthand key on a column. */
 export interface ColumnConstraintShorthands {
-  check?: ConstraintAttributes & { type?: 'CHECK'; expression: ColumnCheck };
+  check?: ConstraintAttributes &
+    CheckOptions & { type?: 'CHECK'; expression: ColumnCheck };
   exclude?: ConstraintAttributes &
     Timing & { type?: 'EXCLUDE'; expression: string };
-  primaryKey?: ConstraintAttributes & KeyOptions & { type?: 'PRIMARY KEY' };
-  unique?: ConstraintAttributes & KeyOptions & { type?: 'UNIQUE' };
+  primaryKey?: ConstraintAttributes &
+    ColumnKeyOptions & { type?: 'PRIMARY KEY' };
+  unique?: ConstraintAttributes & ColumnKeyOptions & { type?: 'UNIQUE' };
   references?: ConstraintAttributes & ForeignKey;
 }
