@@ -1271,7 +1271,8 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
       const hashes = await checkMigrationHashes(
         appliedMigrations,
         migrations,
-        options
+        options,
+        logger
       );
       if (options.direction === 'rehash') {
         return await rehashMigrations(

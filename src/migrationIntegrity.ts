@@ -15,7 +15,8 @@ export interface HistoryEntry {
 export async function checkMigrationHashes(
   history: HistoryEntry[],
   migrations: Migration[],
-  options: RunnerOption
+  options: RunnerOption,
+  logger: Logger
 ): Promise<Map<string, string>> {
   const definitions = new Map<string, Migration>();
   for (const migration of migrations) {
@@ -27,6 +28,12 @@ export async function checkMigrationHashes(
 
   const seen = new Set<string>();
   const baseline = new Map<string, string>();
+  const rehash = options.direction === 'rehash';
+  const failures: string[] = [];
+  const changed: string[] = [];
+  const missing: string[] = [];
+  const unsupported: string[] = [];
+  const unchanged: string[] = [];
   for (const { name, hash } of history) {
     const migration = definitions.get(name);
     if (!migration) {
@@ -41,28 +48,58 @@ export async function checkMigrationHashes(
     }
     seen.add(name);
 
-    if (options.direction !== 'rehash' && !isMigrationHash(hash)) {
+    const reference = isMigrationHash(hash) ? hash : undefined;
+    if (!rehash && reference === undefined) {
       const reason =
         hash == null
           ? 'Missing integrity hash'
           : 'Unsupported integrity hash format';
-      throw new Error(
-        `${reason} for migration ${name}. Review the migration and use rehash to accept the current SQL.`
-      );
+      failures.push(`${reason} for migration ${name}`);
+      continue;
     }
 
     const up = await migration.prepareIntegrityUp(
-      isMigrationHash(hash) ? hash : undefined,
+      reference,
       options.direction === 'redo'
     );
-    if (options.direction !== 'rehash' && up !== hash) {
-      throw new Error(
-        `Integrity hash mismatch for migration ${name}. Review its generated up SQL before using rehash to accept a change.`
-      );
+    if (!rehash) {
+      if (up !== hash) {
+        failures.push(`Integrity hash mismatch for migration ${name}`);
+      }
+      continue;
     }
-    if (options.direction === 'rehash') {
-      baseline.set(name, up);
+
+    baseline.set(name, up);
+    if (hash == null) {
+      missing.push(name);
+    } else if (reference === undefined) {
+      unsupported.push(name);
+    } else if (up === hash) {
+      unchanged.push(name);
+    } else {
+      changed.push(name);
     }
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `${failures.join('\n')}\nReview with rehash --dry-run --verbose before using rehash to accept all current up SQL.`
+    );
+  }
+  if (rehash && options.dryRun) {
+    for (const [label, names] of Object.entries({
+      Changed: changed,
+      'Missing hash': missing,
+      'Unsupported hash format': unsupported,
+      Unchanged: unchanged,
+    })) {
+      if (names.length > 0) {
+        logger.info(`> ${label}: ${names.join(', ')}`);
+      }
+    }
+  } else if (unsupported.length > 0) {
+    logger.warn(
+      `> Unsupported hash format: ${unsupported.join(', ')}. Rehash will replace these hashes.`
+    );
   }
   return baseline;
 }
@@ -81,11 +118,8 @@ export async function rehashMigrations(
     return [];
   }
   const names = [...baseline.keys()];
-  logger.info(
-    `> ${options.dryRun ? 'Would accept' : 'Accepting'} current up SQL for: ${names.join(', ')}`
-  );
-
   if (!options.dryRun) {
+    logger.info(`> Accepting current up SQL for: ${names.join(', ')}`);
     const table = getMigrationTableName(options);
     const addColumn = `ALTER TABLE ${table} ADD COLUMN ${migrationHashColumn} text`;
     // CockroachDB needs the new column committed before it can be updated.

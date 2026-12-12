@@ -88,6 +88,17 @@ describe('runner options', () => {
 });
 
 describe('rehash options', () => {
+  it.each([
+    { args: [], verbose: true },
+    { args: ['--verbose'], verbose: true },
+    { args: ['--no-verbose'], verbose: false },
+  ])('resolves preview verbosity with $args', ({ args, verbose }) => {
+    const command = addRehashOptions(new Command()).exitOverride();
+    command.configureOutput({ writeErr: () => {} });
+    command.parse(['--dry-run', ...args], { from: 'user' });
+    expect(command.opts<CliOptions>().verbose).toBe(verbose);
+  });
+
   it('accepts a dry run and a custom history location', () => {
     const command = addRehashOptions(new Command()).exitOverride();
     command.parse(

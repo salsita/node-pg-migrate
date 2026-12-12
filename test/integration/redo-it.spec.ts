@@ -264,7 +264,7 @@ describe.each(PG_VERSIONS)(
       await observer.query('SELECT pg_advisory_lock($1)', [lockValue]);
       try {
         const preview = await cli('rehash', [...table, '--dry-run']);
-        expect(preview.stdout).toContain(first);
+        expect(preview.stdout).toContain(`Missing hash: ${first}`);
         expect(await records()).toEqual([legacyRow]);
       } finally {
         await observer.query('SELECT pg_advisory_unlock($1)', [lockValue]);
@@ -290,11 +290,28 @@ describe.each(PG_VERSIONS)(
       expect(await records()).toEqual([baseline]);
       expect(await events()).toEqual(['first run']);
 
+      const preview = await cli('rehash', [...table, '--dry-run', '--verbose']);
+      expect(preview.stdout).toContain(`Changed: ${first}`);
+      expect(preview.stdout).toContain(changedSql);
+      expect(preview.stdout).not.toContain(second);
+      const quiet = await cli('rehash', [
+        ...table,
+        '--dry-run',
+        '--no-verbose',
+      ]);
+      expect(quiet.stdout).toContain(`Changed: ${first}`);
+      expect(quiet.stdout).not.toContain(changedSql);
+      expect(await records()).toEqual([baseline]);
+      expect(await events()).toEqual(['first run']);
+
       await cli('rehash', table);
       expect(await records()).toEqual([
         { ...legacyRow, migration_hash: hash(changedSql) },
       ]);
       expect(await events()).toEqual(['first run']);
+      expect((await cli('rehash', [...table, '--dry-run'])).stdout).toContain(
+        `Unchanged: ${first}`
+      );
       await cli('up', checked);
       expect(await events()).toEqual(['first run', 'pending:up']);
       expect((await records()).map(({ name }) => name)).toEqual([

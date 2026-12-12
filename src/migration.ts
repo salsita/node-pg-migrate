@@ -550,6 +550,17 @@ export class Migration implements RunMigration {
     if (retainForRedo) {
       this.#redoUp = plan;
     }
+    if (
+      this.options.direction === 'rehash' &&
+      this.options.dryRun &&
+      this.options.verbose &&
+      reference !== undefined &&
+      reference !== plan.hash
+    ) {
+      this.logger.info(
+        `> Current up SQL for ${this.name}:\n${plan.sqlSteps.join('\n') || '(no statements)'}`
+      );
+    }
     return plan.hash;
   }
 

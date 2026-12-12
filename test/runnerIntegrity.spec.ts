@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import type { ClientBase } from 'pg';
+import type { ClientBase, QueryConfig } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import type { MigrationBuilder, MigrationMap } from '../src';
 import { runner } from '../src';
@@ -32,7 +32,10 @@ function setup({
   history = [],
   failOn,
 }: Fixture = {}) {
-  const query = vi.fn((sql: string, values?: unknown[]) => {
+  const sqlText = (query: string | QueryConfig) =>
+    typeof query === 'string' ? query : query.text;
+  const query = vi.fn((request: string | QueryConfig, values?: unknown[]) => {
+    const sql = sqlText(request);
     if (failOn && sql.startsWith(failOn)) {
       return Promise.reject(new Error('database rejected statement'));
     }
@@ -51,7 +54,9 @@ function setup({
       const [names, hashes] = values as [string[], string[]];
       rows = names.map((name, i) => ({ name, hash: hashes[i] }));
     } else if (sql.startsWith('SELECT name')) {
-      rows = history;
+      rows = sql.includes('migration_hash')
+        ? history
+        : history.map(({ name }) => ({ name }));
     }
     return Promise.resolve({ rows });
   });
@@ -85,7 +90,7 @@ function setup({
       ...options,
     });
 
-  const statements = () => query.mock.calls.map(([sql]) => sql);
+  const statements = () => query.mock.calls.map(([sql]) => sqlText(sql));
   const writes = () =>
     statements().filter((sql) =>
       /^(ALTER|CREATE|UPDATE|INSERT|DELETE) /.test(sql)
@@ -94,6 +99,95 @@ function setup({
 }
 
 describe('runner migration integrity', () => {
+  it.each(['up', 'down', 'redo'] as const)(
+    'reports all invalid baselines before executing a selected %s action',
+    async (direction) => {
+      const { run, writes, statements } = setup({
+        history: [
+          { name: first, hash: compactHash('old') },
+          { name: second, hash: null },
+          { name: '003_third', hash: compactHash('changed') },
+          { name: '004_fourth', hash: 'v2:unknown' },
+          { name: '005_fifth', hash: null },
+        ],
+      });
+      const down = vi.fn();
+      const pending = vi.fn();
+      const applied = {
+        up: (pgm: MigrationBuilder) => {
+          pgm.sql('SELECT 1;');
+        },
+        down,
+      };
+      const migrations = {
+        [first]: applied,
+        [second]: applied,
+        '003_third': applied,
+        '004_fourth': applied,
+        '005_fifth': applied,
+        '006_pending': { up: pending },
+      };
+      const result = run({ direction, count: 1 }, migrations);
+      for (const diagnostic of [
+        `Integrity hash mismatch for migration ${first}`,
+        `Missing integrity hash for migration ${second}`,
+        'Integrity hash mismatch for migration 003_third',
+        'Unsupported integrity hash format for migration 004_fourth',
+        'Missing integrity hash for migration 005_fifth',
+        'rehash --dry-run',
+      ]) {
+        await expect(result).rejects.toThrow(diagnostic);
+      }
+      expect(down).not.toHaveBeenCalled();
+      expect(pending).not.toHaveBeenCalled();
+      expect(writes()).toEqual([]);
+      expect(statements().at(-1)).toMatch(/pg_advisory_unlock/);
+    }
+  );
+
+  it.each([true, false])(
+    'previews each hash state and prints only changed up SQL when verbose=%s',
+    async (verbose) => {
+      const { run, writes, logger, statements, upFirst, upSecond } = setup({
+        history: [
+          { name: first, hash: compactHash('old') },
+          { name: second, hash: compactHash(secondSql) },
+          { name: '003_new', hash: null },
+          { name: '004_unknown', hash: 'not-a-v1-hash' },
+        ],
+      });
+      const result = await run(
+        { direction: 'rehash', dryRun: true, verbose },
+        {
+          [first]: { up: upFirst },
+          [second]: { up: upSecond },
+          '003_new': {
+            up: (pgm) => {
+              pgm.sql('SELECT 3;');
+            },
+          },
+          '004_unknown': {
+            up: (pgm) => {
+              pgm.sql('SELECT 4;');
+            },
+          },
+        }
+      );
+      const output = logger.info.mock.calls.flat().join('\n');
+      expect(output).toContain(`Changed: ${first}`);
+      expect(output).toContain(`Unchanged: ${second}`);
+      expect(output).toContain('Missing hash: 003_new');
+      expect(output).toContain('Unsupported hash format: 004_unknown');
+      expect(output.includes(firstSql)).toBe(verbose);
+      expect(output).not.toMatch(/SELECT [234];/);
+      expect(upFirst).toHaveBeenCalledOnce();
+      expect(upSecond).toHaveBeenCalledOnce();
+      expect(result).toHaveLength(4);
+      expect(writes()).toEqual([]);
+      expect(statements().join('\n')).not.toMatch(/advisory_lock/);
+    }
+  );
+
   it.each([true, false])(
     'establishes a hash for an empty history (table exists: %s)',
     async (tableExists) => {
@@ -207,6 +301,10 @@ describe('runner migration integrity', () => {
       const result = await run({ direction: 'rehash', checkIntegrity: false });
 
       expect(result.map(({ name }) => name)).toEqual([first, second]);
+      const unsupported = expect.stringContaining(
+        `Unsupported hash format: ${second}`
+      );
+      expect(logger.warn.mock.calls).toEqual(hashColumn ? [[unsupported]] : []);
       expect(logger.info).toHaveBeenCalledWith(
         expect.stringContaining([first, second].join(', '))
       );
@@ -216,7 +314,9 @@ describe('runner migration integrity', () => {
           : [`ALTER TABLE ${table} ADD COLUMN migration_hash text`]),
         expect.stringContaining(`UPDATE ${table}`),
       ]);
-      const update = query.mock.calls.find(([sql]) => sql.startsWith('UPDATE'));
+      const update = query.mock.calls.find(
+        ([sql]) => typeof sql === 'string' && sql.startsWith('UPDATE')
+      );
       expect(update?.[1]).toEqual([
         [first, second],
         [compactHash(firstSql), compactHash(secondSql)],
@@ -242,7 +342,7 @@ describe('runner migration integrity', () => {
     expect(statements().at(-1)).toBe('ROLLBACK');
     expect(statements().join('\n')).not.toMatch(/advisory_lock/);
     expect(logger.info).toHaveBeenCalledWith(
-      expect.stringContaining(`Would accept current up SQL for: ${first}`)
+      expect.stringContaining(`Missing hash: ${first}`)
     );
   });
 

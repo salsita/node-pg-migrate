@@ -205,12 +205,7 @@ function addConnectionOptions(command: Command): Command {
         'The schema storing table which migrations have been run'
       )
     )
-    .addOption(
-      new Option(
-        `--no-${verboseArg}`,
-        'Print debug messages - all DB statements run'
-      )
-    )
+    .addOption(new Option(`--no-${verboseArg}`, 'Disable verbose SQL output'))
     .addOption(
       new Option(
         `--${ignorePatternArg} <${ignorePatternArg}>`,
@@ -294,12 +289,19 @@ function addSqlAndLockOptions(command: Command): Command {
 
 /** Options for accepting the generated up SQL of every migration in history. */
 export function addRehashOptions(command: Command): Command {
-  addConnectionOptions(command).addOption(
-    new Option(
-      `--${dryRunArg}`,
-      'List the applied migrations whose current SQL would be accepted without saving hashes'
-    ).default(false)
-  );
+  addConnectionOptions(command)
+    .addOption(
+      new Option(
+        `--${dryRunArg}`,
+        'Compare current up SQL with stored hashes without saving changes'
+      ).default(false)
+    )
+    .addOption(
+      new Option(
+        `--${verboseArg}`,
+        'Show current up SQL for changed migrations during a dry run'
+      ).default(true)
+    );
   return addConfigOptions(addSqlAndLockOptions(command));
 }
 
