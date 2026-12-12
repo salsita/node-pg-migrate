@@ -1,10 +1,11 @@
 name: Semantic Pull Request
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
+      - reopened
       - synchronize
   merge_group:
 
@@ -14,7 +15,6 @@ jobs:
   main:
     permissions:
       pull-requests: read # to analyze PRs (amannn/action-semantic-pull-request)
-      statuses: write # to mark status of analyzed PR (amannn/action-semantic-pull-request)
 
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -22,7 +22,7 @@ jobs:
     steps:
       - name: Validate PR title
         uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
-        if: ${{ github.event_name == 'pull_request_target' }}
+        if: ${{ github.event_name == 'pull_request' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
