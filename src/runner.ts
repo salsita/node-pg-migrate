@@ -7,7 +7,12 @@ import { getMigrationFilePaths, Migration } from './migration';
 import type { MigrationLoaderConfig } from './migrationLoader';
 import { loadMigrationUnits } from './migrationLoader';
 import type { ColumnDefinitions } from './operations/tables';
-import { createSchemalize, getMigrationTableSchema, getSchemas } from './utils';
+import {
+  createSchemalize,
+  getMigrationTableSchema,
+  getSchemas,
+  quote,
+} from './utils';
 
 type AdvisoryLockMode = 'fail' | 'wait';
 
@@ -445,19 +450,17 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
       if (options.createSchema) {
         await Promise.all(
           schemas.map((schema) =>
-            db.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`)
+            db.query(`CREATE SCHEMA IF NOT EXISTS ${quote(schema)}`)
           )
         );
       }
 
-      await db.query(
-        `SET search_path TO ${schemas.map((s) => `"${s}"`).join(', ')}`
-      );
+      await db.query(`SET search_path TO ${schemas.map(quote).join(', ')}`);
     }
 
     if (options.migrationsSchema && options.createMigrationsSchema) {
       await db.query(
-        `CREATE SCHEMA IF NOT EXISTS "${options.migrationsSchema}"`
+        `CREATE SCHEMA IF NOT EXISTS ${quote(options.migrationsSchema)}`
       );
     }
 

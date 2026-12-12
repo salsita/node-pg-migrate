@@ -293,4 +293,41 @@ describe('runner', () => {
       undefined
     );
   });
+
+  it('should quote configured schema identifiers', async () => {
+    const query = vi.fn(() => Promise.resolve({ rows: [] }));
+    const dbClient = { query } as unknown as ClientBase;
+
+    await expect(
+      runner({
+        dbClient,
+        migrationsTable: 'pgmigrations',
+        dir: 'test/cockroach',
+        direction: 'up',
+        count: 0,
+        noLock: true,
+        schema: ['App "West"', 'tenant space'],
+        createSchema: true,
+        migrationsSchema: 'History "Archive"',
+        createMigrationsSchema: true,
+      })
+    ).resolves.toEqual([]);
+
+    expect(query).toHaveBeenCalledWith(
+      'CREATE SCHEMA IF NOT EXISTS "App ""West"""',
+      undefined
+    );
+    expect(query).toHaveBeenCalledWith(
+      'CREATE SCHEMA IF NOT EXISTS "tenant space"',
+      undefined
+    );
+    expect(query).toHaveBeenCalledWith(
+      'SET search_path TO "App ""West""", "tenant space"',
+      undefined
+    );
+    expect(query).toHaveBeenCalledWith(
+      'CREATE SCHEMA IF NOT EXISTS "History ""Archive"""',
+      undefined
+    );
+  });
 });
