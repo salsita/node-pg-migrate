@@ -20,6 +20,7 @@ import {
   getMigrationTableSchema,
   getNumericPrefix,
   getSchemas,
+  quote,
   toArray,
 } from './utils';
 
@@ -504,12 +505,13 @@ async function lock(
   advisoryLockMode: AdvisoryLockMode = 'fail'
 ): Promise<void> {
   if (advisoryLockMode === 'wait') {
-    await db.query(`SELECT pg_advisory_lock(${lockValue})`);
+    await db.query('SELECT pg_advisory_lock($1)', [lockValue]);
     return;
   }
 
   const [result] = await db.select(
-    `SELECT pg_try_advisory_lock(${lockValue}) AS "lockObtained"`
+    'SELECT pg_try_advisory_lock($1) AS "lockObtained"',
+    [lockValue]
   );
 
   if (!result.lockObtained) {
@@ -524,7 +526,8 @@ async function unlock(
   lockValue: number = PG_MIGRATE_LOCK_ID
 ): Promise<void> {
   const [result] = await db.select(
-    `SELECT pg_advisory_unlock(${lockValue}) AS "lockReleased"`
+    'SELECT pg_advisory_unlock($1) AS "lockReleased"',
+    [lockValue]
   );
 
   if (!result.lockReleased) {
@@ -644,14 +647,16 @@ async function createSchemas(
 ): Promise<void> {
   if (dryRun) {
     for (const schema of schemas) {
-      logger.info(`> Would create schema "${schema}"`);
+      logger.info(`> Would create schema ${quote(schema)}`);
     }
 
     return;
   }
 
   await Promise.all(
-    schemas.map((schema) => db.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`))
+    schemas.map((schema) =>
+      db.query(`CREATE SCHEMA IF NOT EXISTS ${quote(schema)}`)
+    )
   );
 }
 
@@ -669,9 +674,7 @@ async function useSchemas(
   if (options.createSchema) {
     await createSchemas(db, schemas, dryRun, logger);
   }
-  await db.query(
-    `SET search_path TO ${schemas.map((schema) => `"${schema}"`).join(', ')}`
-  );
+  await db.query(`SET search_path TO ${schemas.map(quote).join(', ')}`);
 }
 
 interface QueryParameters {

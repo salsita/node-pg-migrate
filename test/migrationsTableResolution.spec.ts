@@ -56,11 +56,11 @@ function createMockClient(options: MockOptions = {}): {
           values ?? (typeof config === 'string' ? [] : (config.values ?? [])),
       });
 
-      if (query.startsWith('SELECT pg_try_advisory_lock')) {
+      if (query.startsWith('SELECT pg_try_advisory_lock($1)')) {
         return Promise.resolve({ rows: [{ lockObtained: true }] });
       }
 
-      if (query.startsWith('SELECT pg_advisory_unlock')) {
+      if (query.startsWith('SELECT pg_advisory_unlock($1)')) {
         return Promise.resolve({ rows: [{ lockReleased: true }] });
       }
 

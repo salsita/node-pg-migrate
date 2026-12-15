@@ -274,7 +274,7 @@ describe('redo', () => {
       expect(transactions()).toEqual(['BEGIN', 'ROLLBACK']);
       expect(statements().slice(-2)).toEqual([
         'ROLLBACK',
-        'SELECT pg_advisory_unlock(7241865325823964) AS "lockReleased"',
+        'SELECT pg_advisory_unlock($1) AS "lockReleased"',
       ]);
       expect(history).toEqual(
         rollbackError === undefined ? [FIRST, SECOND] : [FIRST]
