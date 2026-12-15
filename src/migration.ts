@@ -6,6 +6,7 @@ import { cwd } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import type { DB, DBConnection } from './db';
 import { DisconnectedDB } from './db';
+import { IntegrityDbAccessError } from './integrityDbAccessError';
 import type { Logger } from './logger';
 import { MigrationBuilder } from './migrationBuilder';
 import type { ColumnDefinitions } from './operations/tables';
@@ -501,11 +502,9 @@ export class Migration implements RunMigration {
     direction: MigrationDirection,
     pretty: boolean
   ): Promise<PreparedMigration> {
-    let directAccess: Error | undefined;
+    let directAccess: IntegrityDbAccessError | undefined;
     const refuseDbAccess = (): never => {
-      directAccess = new Error(
-        `Migration ${this.name} used pgm.db during ${direction}. Integrity checking requires deterministic SQL queued through the migration builder.`
-      );
+      directAccess = new IntegrityDbAccessError(this.name, direction);
       throw directAccess;
     };
     const pgm = this.createBuilder(

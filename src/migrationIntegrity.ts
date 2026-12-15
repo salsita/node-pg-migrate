@@ -1,4 +1,5 @@
 import type { DBConnection } from './db';
+import { IntegrityDbAccessError } from './integrityDbAccessError';
 import type { Logger } from './logger';
 import type { Migration, RunMigration } from './migration';
 import { isMigrationHash, migrationHashColumn } from './migration';
@@ -58,10 +59,19 @@ export async function checkMigrationHashes(
       continue;
     }
 
-    const up = await migration.prepareIntegrityUp(
-      reference,
-      options.direction === 'redo'
-    );
+    let up: string;
+    try {
+      up = await migration.prepareIntegrityUp(
+        reference,
+        options.direction === 'redo'
+      );
+    } catch (error) {
+      if (!(error instanceof IntegrityDbAccessError)) {
+        throw error;
+      }
+      failures.push(error.message);
+      continue;
+    }
     if (!rehash) {
       if (up !== hash) {
         failures.push(`Integrity hash mismatch for migration ${name}`);
@@ -81,9 +91,12 @@ export async function checkMigrationHashes(
     }
   }
   if (failures.length > 0) {
-    throw new Error(
-      `${failures.join('\n')}\nReview with rehash --dry-run --verbose before using rehash to accept all current up SQL.`
-    );
+    if (!rehash) {
+      failures.push(
+        'Review with rehash --dry-run --verbose before using rehash to accept all current up SQL.'
+      );
+    }
+    throw new Error(failures.join('\n'));
   }
   if (rehash && options.dryRun) {
     for (const [label, names] of Object.entries({

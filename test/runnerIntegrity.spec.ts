@@ -157,12 +157,12 @@ describe('runner migration integrity', () => {
   });
 
   it.each(['up', 'down', 'redo'] as const)(
-    'reports all invalid baselines before executing a selected %s action',
+    'reports invalid hashes and direct database access together before a selected %s action',
     async (direction) => {
       const { run, writes, statements } = setup({
         history: [
           { name: first, hash: compactHash('old') },
-          { name: second, hash: null },
+          { name: second, hash: compactHash(secondSql) },
           { name: '003_third', hash: compactHash('changed') },
           { name: '004_fourth', hash: 'v2:unknown' },
           { name: '005_fifth', hash: null },
@@ -178,7 +178,12 @@ describe('runner migration integrity', () => {
       };
       const migrations = {
         [first]: applied,
-        [second]: applied,
+        [second]: {
+          up: async (pgm: MigrationBuilder) => {
+            await pgm.db.query('SELECT direct_access');
+          },
+          down,
+        },
         '003_third': applied,
         '004_fourth': applied,
         '005_fifth': applied,
@@ -187,7 +192,7 @@ describe('runner migration integrity', () => {
       const result = run({ direction, count: 1 }, migrations);
       for (const diagnostic of [
         `Integrity hash mismatch for migration ${first}`,
-        `Missing integrity hash for migration ${second}`,
+        `Migration ${second} used pgm.db during up`,
         'Integrity hash mismatch for migration 003_third',
         'Unsupported integrity hash format for migration 004_fourth',
         'Missing integrity hash for migration 005_fifth',
@@ -197,10 +202,27 @@ describe('runner migration integrity', () => {
       }
       expect(down).not.toHaveBeenCalled();
       expect(pending).not.toHaveBeenCalled();
+      expect(statements()).not.toContain('SELECT direct_access');
       expect(writes()).toEqual([]);
       expect(statements().at(-1)).toMatch(/pg_advisory_unlock/);
     }
   );
+
+  it('propagates unexpected errors from applied up actions unchanged', async () => {
+    const { run, writes, upFirst, upSecond } = setup({
+      history: [
+        { name: first, hash: compactHash(firstSql) },
+        { name: second, hash: compactHash(secondSql) },
+      ],
+    });
+    const error = new Error(`Migration ${first} used pgm.db during up`);
+    upFirst.mockImplementation(() => {
+      throw error;
+    });
+    await expect(run()).rejects.toBe(error);
+    expect(upSecond).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+  });
 
   it.each([true, false])(
     'previews each hash state and prints only changed up SQL when verbose=%s',
@@ -430,27 +452,28 @@ describe('runner migration integrity', () => {
     expect(statements().at(-1)).toMatch(/pg_advisory_unlock/);
   });
 
-  it('finishes collection before creating the column or accepting any reference', async () => {
+  it('reports all direct access before creating the column or accepting any reference', async () => {
     const { run, writes, statements, upFirst } = setup({
       hashColumn: false,
       history: [
         { name: first, hash: null },
         { name: second, hash: null },
+        { name: '003_third', hash: null },
       ],
     });
-    await expect(
-      run(
-        { direction: 'rehash' },
-        {
-          [first]: { up: upFirst },
-          [second]: {
-            up: async (pgm) => {
-              await pgm.db.query('SELECT direct_access');
-            },
-          },
-        }
-      )
-    ).rejects.toThrow(/002_second.*pgm\.db/);
+    const direct = async (pgm: MigrationBuilder) => {
+      await pgm.db.query('SELECT direct_access');
+    };
+    const result = run(
+      { direction: 'rehash' },
+      {
+        [first]: { up: upFirst },
+        [second]: { up: direct },
+        '003_third': { up: direct },
+      }
+    );
+    await expect(result).rejects.toThrow(/002_second.*pgm\.db/);
+    await expect(result).rejects.toThrow(/003_third.*pgm\.db/);
 
     expect(upFirst).toHaveBeenCalledOnce();
     expect(writes()).toEqual([]);
