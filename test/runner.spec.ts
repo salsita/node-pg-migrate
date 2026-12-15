@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { ClientBase } from 'pg';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runner } from '../src';
+import { PG_MIGRATE_LOCK_ID, runner } from '../src';
 import * as db from '../src/db';
 import type { LogFn } from '../src/logger';
 import type { RunMigration } from '../src/migration';
@@ -77,7 +77,7 @@ describe('runner', () => {
           );
         expect(cleanup).toEqual([
           singleTransaction ? 'ROLLBACK' : 'ROLLBACK;',
-          'SELECT pg_advisory_unlock(7241865325823964) AS "lockReleased"',
+          'SELECT pg_advisory_unlock($1) AS "lockReleased"',
         ]);
         expect(end).not.toHaveBeenCalled();
       }
@@ -93,8 +93,8 @@ describe('runner', () => {
         await expect(run({ singleTransaction: true })).rejects.toBe(error);
         expect(logger.warn).toHaveBeenCalledWith('rollback failed');
         expect(query).toHaveBeenLastCalledWith(
-          'SELECT pg_advisory_unlock(7241865325823964) AS "lockReleased"',
-          undefined
+          'SELECT pg_advisory_unlock($1) AS "lockReleased"',
+          [PG_MIGRATE_LOCK_ID]
         );
         expect(end).not.toHaveBeenCalled();
       }
@@ -398,7 +398,7 @@ describe('runner', () => {
 
       expect(statements().slice(-3)).toEqual([
         'ROLLBACK',
-        'SELECT pg_advisory_unlock(7241865325823964) AS "lockReleased"',
+        'SELECT pg_advisory_unlock($1) AS "lockReleased"',
         RESTORE_AUTOCOMMIT,
       ]);
     });
@@ -910,7 +910,7 @@ describe('runner', () => {
     const dbClient = {
       query: vi.fn((query) => {
         switch (query) {
-          case 'SELECT pg_try_advisory_lock(7241865325823964) AS "lockObtained"': {
+          case 'SELECT pg_try_advisory_lock($1) AS "lockObtained"': {
             return Promise.resolve({
               rows: [{ lockObtained: true }], // lock obtained
             });
@@ -972,11 +972,11 @@ describe('runner', () => {
         // bypass migration queries
         return Promise.resolve({ rows: [{}] });
       }),
-    } as unknown as ClientBase;
+    };
 
     await expect(
       runner({
-        dbClient,
+        dbClient: dbClient as unknown as ClientBase,
         migrationsTable: 'pgmigrations',
         // We use cockroach migrations for now, as they are more simple
         // We either could mock the migration files later or define specific migrations for unit-testing
@@ -984,6 +984,10 @@ describe('runner', () => {
         direction: 'up',
       })
     ).resolves.not.toThrow();
+    expect(dbClient.query).toHaveBeenCalledWith(
+      'SELECT pg_try_advisory_lock($1) AS "lockObtained"',
+      [PG_MIGRATE_LOCK_ID]
+    );
     expect(executedMigrations).toHaveLength(12);
   });
 
@@ -1000,7 +1004,7 @@ describe('runner', () => {
     const dbClient = {
       query: vi.fn((query) => {
         switch (query) {
-          case 'SELECT pg_try_advisory_lock(7241865325823964) AS "lockObtained"': {
+          case 'SELECT pg_try_advisory_lock($1) AS "lockObtained"': {
             return Promise.resolve({
               rows: [{ lockObtained: true }], // lock obtained
             });
@@ -1072,8 +1076,12 @@ describe('runner', () => {
   it('should call pg_advisory_lock when advisory lock mode is set to "wait"', async () => {
     const queryMock = vi.fn((query) => {
       switch (query) {
-        case 'SELECT pg_advisory_lock(7241865325823964)': {
+        case 'SELECT pg_advisory_lock($1)': {
           return Promise.resolve();
+        }
+
+        case 'SELECT pg_advisory_unlock($1) AS "lockReleased"': {
+          return Promise.resolve({ rows: [{ lockReleased: true }] });
         }
 
         case MIGRATIONS_TABLE_EXISTS: {
@@ -1118,20 +1126,23 @@ describe('runner', () => {
     ).resolves.not.toThrow();
 
     // Verify that the query with blocking lock was called
-    expect(queryMock).toHaveBeenCalledWith(
-      'SELECT pg_advisory_lock(7241865325823964)',
-      undefined
-    );
+    expect(queryMock).toHaveBeenCalledWith('SELECT pg_advisory_lock($1)', [
+      PG_MIGRATE_LOCK_ID,
+    ]);
   });
 
   it('should use the provided lock value', async () => {
     const customLockValue = 12345;
     const queryMock = vi.fn((query) => {
       switch (query) {
-        case `SELECT pg_try_advisory_lock(${customLockValue}) AS "lockObtained"`: {
+        case 'SELECT pg_try_advisory_lock($1) AS "lockObtained"': {
           return Promise.resolve({
             rows: [{ lockObtained: true }], // lock obtained with custom value
           });
+        }
+
+        case 'SELECT pg_advisory_unlock($1) AS "lockReleased"': {
+          return Promise.resolve({ rows: [{ lockReleased: true }] });
         }
 
         case MIGRATIONS_TABLE_EXISTS: {
@@ -1177,15 +1188,19 @@ describe('runner', () => {
 
     // Verify that the query with custom lock value was called
     expect(queryMock).toHaveBeenCalledWith(
-      `SELECT pg_try_advisory_lock(${customLockValue}) AS "lockObtained"`,
-      undefined
+      'SELECT pg_try_advisory_lock($1) AS "lockObtained"',
+      [customLockValue]
+    );
+    expect(queryMock).toHaveBeenCalledWith(
+      'SELECT pg_advisory_unlock($1) AS "lockReleased"',
+      [customLockValue]
     );
   });
 
   it('should look the migrations table up in the system catalogs, passing its names as parameters', async () => {
     const queryMock = vi.fn((query: string) => {
       switch (query) {
-        case 'SELECT pg_try_advisory_lock(7241865325823964) AS "lockObtained"': {
+        case 'SELECT pg_try_advisory_lock($1) AS "lockObtained"': {
           return Promise.resolve({ rows: [{ lockObtained: true }] });
         }
 
@@ -1333,8 +1348,8 @@ describe('runner', () => {
         dryRun: true,
       });
 
-      expect(executedQueries(queryMock)).not.toContain(
-        'SELECT pg_try_advisory_lock(7241865325823964) AS "lockObtained"'
+      expect(executedQueries(queryMock)).not.toContainEqual(
+        expect.stringContaining('advisory_lock')
       );
     });
 
