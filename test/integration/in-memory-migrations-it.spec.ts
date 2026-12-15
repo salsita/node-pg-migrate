@@ -77,10 +77,11 @@ describe.each(PG_VERSIONS)(
       ).rows.map(({ name }) => name);
     }
 
-    async function tables(): Promise<string[]> {
+    async function tables(schema = 'public'): Promise<string[]> {
       return (
         await client.query<{ tablename: string }>(
-          "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+          'SELECT tablename FROM pg_tables WHERE schemaname = $1 ORDER BY tablename',
+          [schema]
         )
       ).rows.map(({ tablename }) => tablename);
     }
@@ -152,6 +153,64 @@ describe.each(PG_VERSIONS)(
       });
       expect(await history()).toEqual(['001_users']);
       expect(await tables()).toEqual(['pgmigrations', 'users']);
+    });
+
+    it('uses literal application and history schemas for up, redo and down', async () => {
+      const schema = 'Vendas "São Paulo".北';
+      const migrationsSchema = 'Histórico, "EU"';
+      const options = {
+        dbClient: client,
+        migrations: tableMigrations(),
+        migrationsTable: 'pgmigrations',
+        schema: [schema, 'public'],
+        createSchema: true,
+        migrationsSchema,
+        createMigrationsSchema: true,
+        log: () => {},
+      };
+      const searchPath = async () =>
+        (await client.query<{ search_path: string }>('SHOW search_path'))
+          .rows[0].search_path;
+      const before = await searchPath();
+
+      await runner({ ...options, direction: 'up' });
+      expect(await searchPath()).toBe(before);
+      expect(await tables(schema)).toEqual(['items', 'users']);
+      expect(await tables(migrationsSchema)).toEqual(['pgmigrations']);
+
+      const redone = await runner({ ...options, direction: 'redo', count: 1 });
+      expect(redone.map(({ name }) => name)).toEqual([
+        '002_items',
+        '002_items',
+      ]);
+      expect(await searchPath()).toBe(before);
+      expect(await tables(schema)).toEqual(['items', 'users']);
+
+      await runner({
+        ...options,
+        direction: 'down',
+        count: Number.POSITIVE_INFINITY,
+      });
+      expect(await searchPath()).toBe(before);
+      expect(await tables(schema)).toEqual([]);
+      expect(await tables(migrationsSchema)).toEqual(['pgmigrations']);
+    });
+
+    it('accepts quoted schema names in a dry run without creating them', async () => {
+      const schema = 'Vendas "São Paulo".北';
+      const migrationsSchema = 'Histórico, "EU"';
+      await migrate(tableMigrations(), {
+        schema: [schema, 'public'],
+        migrationsSchema,
+        createSchema: true,
+        createMigrationsSchema: true,
+        dryRun: true,
+      });
+      const schemas = await client.query(
+        'SELECT nspname FROM pg_namespace WHERE nspname = ANY($1::text[])',
+        [[schema, migrationsSchema]]
+      );
+      expect(schemas.rows).toEqual([]);
     });
 
     it('leaves the search_path of a supplied client as it was', async () => {

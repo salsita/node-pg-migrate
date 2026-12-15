@@ -1369,8 +1369,9 @@ describe('runner', () => {
       );
     });
 
-    it('should not create schemas', async () => {
+    it('should set the quoted search path without creating schemas', async () => {
       const { dbClient, queryMock } = createDbClient();
+      const log = vi.fn<LogFn>();
 
       await runner({
         dbClient,
@@ -1378,16 +1379,18 @@ describe('runner', () => {
         dir: 'test/dry-run-migrations',
         direction: 'up',
         dryRun: true,
-        schema: 'app',
+        schema: 'App "West"',
         createSchema: true,
         migrationsSchema: 'meta',
         createMigrationsSchema: true,
+        log,
       });
 
+      const queries = executedQueries(queryMock);
+      expect(log).toHaveBeenCalledWith('> Would create schema "App ""West"""');
+      expect(queries).toContain('SET search_path TO "App ""West"""');
       expect(
-        executedQueries(queryMock).filter((query) =>
-          query.startsWith('CREATE SCHEMA')
-        )
+        queries.filter((query) => query.startsWith('CREATE SCHEMA'))
       ).toHaveLength(0);
     });
 
@@ -1826,6 +1829,26 @@ describe('runner', () => {
       );
 
       expect(executedQueries(queryMock).at(-1)).toBe('ROLLBACK');
+    });
+
+    it('should quote each schema name when creating schemas and setting the search path', async () => {
+      const { dbClient, queryMock } = createDbClient();
+
+      await run(dbClient, {
+        schema: ['app', 'Accounts "EU".West'],
+        createSchema: true,
+        migrationsSchema: 'History "Archive"',
+        createMigrationsSchema: true,
+      });
+
+      expect(executedQueries(queryMock)).toEqual(
+        expect.arrayContaining([
+          'CREATE SCHEMA IF NOT EXISTS "app"',
+          'CREATE SCHEMA IF NOT EXISTS "Accounts ""EU"".West"',
+          'SET search_path TO "app", "Accounts ""EU"".West"',
+          'CREATE SCHEMA IF NOT EXISTS "History ""Archive"""',
+        ])
+      );
     });
 
     it('should use the configured migrations table and schema names as they are under decamelize', async () => {

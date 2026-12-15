@@ -17,6 +17,7 @@ import {
   getMigrationTableSchema,
   getNumericPrefix,
   getSchemas,
+  quote,
   toArray,
 } from './utils';
 
@@ -622,14 +623,16 @@ async function createSchemas(
 ): Promise<void> {
   if (dryRun) {
     for (const schema of schemas) {
-      logger.info(`> Would create schema "${schema}"`);
+      logger.info(`> Would create schema ${quote(schema)}`);
     }
 
     return;
   }
 
   await Promise.all(
-    schemas.map((schema) => db.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`))
+    schemas.map((schema) =>
+      db.query(`CREATE SCHEMA IF NOT EXISTS ${quote(schema)}`)
+    )
   );
 }
 
@@ -647,9 +650,7 @@ async function useSchemas(
   if (options.createSchema) {
     await createSchemas(db, schemas, dryRun, logger);
   }
-  await db.query(
-    `SET search_path TO ${schemas.map((schema) => `"${schema}"`).join(', ')}`
-  );
+  await db.query(`SET search_path TO ${schemas.map(quote).join(', ')}`);
 }
 
 interface QueryParameters {
