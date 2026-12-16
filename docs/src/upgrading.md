@@ -432,17 +432,21 @@ See [Grant Operations](migrations/grants) for examples.
 
 #### Sequence options keep `0`
 
-`minvalue`, `maxvalue` and `start` in `createSequence`, `alterSequence` and
-identity columns (`sequenceGenerated`) used to be dropped when set to `0`, so
-PostgreSQL applied its defaults instead (for example `MINVALUE 1`). In
-`alterSequence`, `restart: 0` was omitted when other options produced SQL; on its
-own, it threw `No sequence options provided for alterSequence`. These zero values
-are now emitted, including `RESTART WITH 0`. A migration that passed `0` and was
-applied with v9 created a sequence with the defaults; replaying it on a new
-database now creates the sequence as written. `start: 0` without
-`minvalue: 0` now fails with `START value (0) cannot be less than MINVALUE (1)`
-instead of silently starting at 1, and `restart: 0` fails the same way on a
-sequence whose minimum is still 1; add `minvalue: 0`.
+In v9, `createSequence`, `alterSequence` and identity columns
+(`sequenceGenerated`) omitted `minvalue`, `maxvalue` and `start` when set to `0`.
+When creating a sequence, PostgreSQL used its defaults for the omitted options
+(for example, `MINVALUE 1` for an ascending sequence). Replaying the same
+migration on a new database now sends the explicit zero values to PostgreSQL.
+
+In `alterSequence`, v9 also omitted `restart: 0`. If other options produced SQL,
+the sequence was not restarted. If `restart: 0` was the only option or none of
+the others produced SQL, the call threw
+`No sequence options provided for alterSequence`. It now emits `RESTART WITH 0`.
+
+Creating an ascending sequence with `start: 0` but no `minvalue: 0` now fails with
+`START value (0) cannot be less than MINVALUE (1)` instead of silently starting
+at 1. Likewise, `restart: 0` fails if the sequence's minimum is still 1.
+Add `minvalue: 0` to allow zero in either case.
 
 ## From v8 to v9
 
