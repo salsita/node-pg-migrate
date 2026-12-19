@@ -19,6 +19,7 @@ import {
 import { getMigrationStatus, PG_MIGRATE_LOCK_ID, runner } from '../../src';
 import {
   cleanupDatabase,
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -43,7 +44,7 @@ describe.each(PG_VERSIONS)(
         connectionString: container.getConnectionUri(),
       });
       await client.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       await client?.end();

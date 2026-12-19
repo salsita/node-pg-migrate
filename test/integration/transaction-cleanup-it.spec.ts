@@ -15,6 +15,7 @@ import {
 } from 'vitest';
 import { runner } from '../../src';
 import {
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -39,7 +40,7 @@ describe.each(PG_VERSIONS)(
       );
       observer = new pg.Client(container.getConnectionUri());
       await observer.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       if (observer) {

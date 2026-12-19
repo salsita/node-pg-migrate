@@ -15,6 +15,7 @@ import {
 import { getMigrationStatus, runner } from '../../src';
 import type { MigrationDirection } from '../../src/runner';
 import {
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -75,7 +76,7 @@ describe.each(targets)(
       }
       observer = new pg.Client(databaseUrl);
       await observer.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       if (observer) {

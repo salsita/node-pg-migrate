@@ -5,6 +5,7 @@ import type { MigrationMap, RunnerOptionMigrations } from '../../src';
 import { PG_MIGRATE_LOCK_ID, runner } from '../../src';
 import {
   cleanupDatabase,
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -24,7 +25,7 @@ describe.each(PG_VERSIONS)(
       );
       client = new pg.Client(container.getConnectionUri());
       await client.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       try {
