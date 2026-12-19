@@ -92,3 +92,19 @@ jobs:
           pnpm run migrate up -m test/cockroach --no-lock --migrations-schema public
         env:
           DATABASE_URL: postgresql://root@localhost:26257/integration_test
+
+  # The one check the branch ruleset requires from this workflow. It lists every job above,
+  # so jobs can be added, renamed or re-matrixed (Node, PostgreSQL or CockroachDB versions)
+  # without touching the ruleset. `always()` makes it report a failure instead of being
+  # skipped when a needed job fails, since a skipped check counts as passing.
+  result:
+    name: 'Cockroach Test Result'
+    if: always()
+    needs:
+      - integration-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a needed job did not succeed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
