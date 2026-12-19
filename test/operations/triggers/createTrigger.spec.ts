@@ -19,76 +19,100 @@ describe('operations', () => {
         expect(createTriggerFn).toBeTypeOf('function');
       });
 
-      it('should return sql statement', () => {
-        const statement = createTriggerFn(
-          'accounts',
-          'check_update',
-          {
-            language: 'plpgsql',
-            operation: 'UPDATE',
-            when: 'BEFORE',
-            function: 'check_account_update',
-          },
-          null
-        );
+      it.each([
+        { replaceTrigger: true, replaceTriggerStr: ' OR REPLACE' },
+        { replaceTrigger: false, replaceTriggerStr: '' },
+        { replaceTrigger: undefined, replaceTriggerStr: '' },
+      ])(
+        'should return sql statement',
+        ({ replaceTrigger, replaceTriggerStr }) => {
+          const statement = createTriggerFn(
+            'accounts',
+            'check_update',
+            {
+              language: 'plpgsql',
+              operation: 'UPDATE',
+              when: 'BEFORE',
+              function: 'check_account_update',
+              replaceTrigger: replaceTrigger,
+            },
+            null
+          );
 
-        expect(statement).toBeTypeOf('string');
-        expect(statement).toBe(
-          `CREATE TRIGGER "check_update" BEFORE UPDATE ON "accounts" FOR EACH STATEMENT EXECUTE PROCEDURE "check_account_update"();`
-        );
-      });
+          expect(statement).toBeTypeOf('string');
+          expect(statement).toBe(
+            `CREATE${replaceTriggerStr} TRIGGER "check_update" BEFORE UPDATE ON "accounts" FOR EACH STATEMENT EXECUTE PROCEDURE "check_account_update"();`
+          );
+        }
+      );
 
-      it('should return sql statement with triggerOptions', () => {
-        const statement = createTriggerFn(
-          'accounts',
-          'check_update',
-          {
-            language: 'plpgsql',
-            operation: ['UPDATE', 'INSERT'],
-            when: 'INSTEAD OF',
-            function: 'check_account_update',
-            replace: true,
-            ifExists: true,
-            constraint: false,
-          },
-          'a'
-        );
+      it.each([
+        { replaceTrigger: true, replaceTriggerStr: ' OR REPLACE' },
+        { replaceTrigger: false, replaceTriggerStr: '' },
+        { replaceTrigger: undefined, replaceTriggerStr: '' },
+      ])(
+        'should return sql statement with triggerOptions',
+        ({ replaceTrigger, replaceTriggerStr }) => {
+          const statement = createTriggerFn(
+            'accounts',
+            'check_update',
+            {
+              language: 'plpgsql',
+              operation: ['UPDATE', 'INSERT'],
+              when: 'INSTEAD OF',
+              replaceTrigger: replaceTrigger,
+              function: 'check_account_update',
+              replace: true,
+              ifExists: true,
+              constraint: false,
+            },
+            'a'
+          );
 
-        expect(statement).toBeTypeOf('string');
-        expect(statement).toBe(
-          `CREATE OR REPLACE FUNCTION "check_account_update"() RETURNS trigger AS $pga$a$pga$ VOLATILE LANGUAGE plpgsql;
-CREATE TRIGGER "check_update" INSTEAD OF UPDATE OR INSERT ON "accounts" FOR EACH ROW EXECUTE PROCEDURE "check_account_update"();`
-        );
-      });
+          expect(statement).toBeTypeOf('string');
+          expect(statement).toBe(
+            `CREATE OR REPLACE FUNCTION "check_account_update"() RETURNS trigger AS $pga$a$pga$ VOLATILE LANGUAGE plpgsql;
+CREATE${replaceTriggerStr} TRIGGER "check_update" INSTEAD OF UPDATE OR INSERT ON "accounts" FOR EACH ROW EXECUTE PROCEDURE "check_account_update"();`
+          );
+        }
+      );
 
-      it('should format the statement across multiple lines when pretty is enabled', () => {
-        const statement = createTrigger(options1Pretty)(
-          'accounts',
-          'check_update',
-          {
-            language: 'plpgsql',
-            operation: ['UPDATE', 'INSERT'],
-            when: 'INSTEAD OF',
-            function: 'check_account_update',
-            replace: true,
-            ifExists: true,
-            constraint: false,
-          },
-          'a'
-        );
+      it.each([
+        { replaceTrigger: true, replaceTriggerStr: ' OR REPLACE' },
+        { replaceTrigger: false, replaceTriggerStr: '' },
+        { replaceTrigger: undefined, replaceTriggerStr: '' },
+      ])(
+        'should format the statement across multiple lines when pretty is enabled',
+        ({ replaceTrigger, replaceTriggerStr }) => {
+          const statement = createTrigger(options1Pretty)(
+            'accounts',
+            'check_update',
+            {
+              language: 'plpgsql',
+              operation: ['UPDATE', 'INSERT'],
+              when: 'INSTEAD OF',
+              replaceTrigger: replaceTrigger,
+              function: 'check_account_update',
+              replace: true,
+              ifExists: true,
+              constraint: false,
+            },
+            'a'
+          );
 
-        expect(statement).toBeTypeOf('string');
-        expect(statement)
-          .toBe(`CREATE OR REPLACE FUNCTION "check_account_update"()
+          expect(statement).toBeTypeOf('string');
+          expect(statement)
+            .toBe(`CREATE OR REPLACE FUNCTION "check_account_update"()
   RETURNS trigger
   AS $pga$a$pga$
   VOLATILE
   LANGUAGE plpgsql;
-CREATE TRIGGER "check_update"
+CREATE${replaceTriggerStr} TRIGGER "check_update"
   INSTEAD OF UPDATE OR INSERT ON "accounts"
   FOR EACH ROW
   EXECUTE PROCEDURE "check_account_update"();`);
-      });
+        }
+      );
 
       it('should return sql statement with schema', () => {
         const statement = createTriggerFn(
@@ -111,6 +135,26 @@ CREATE TRIGGER "check_update"
           `CREATE FUNCTION "check_update"() RETURNS trigger AS $pga$a$pga$ VOLATILE LANGUAGE plpgsql;
 CREATE CONSTRAINT TRIGGER "check_update" AFTER UPDATE ON "myschema"."accounts" NOT DEFERRABLE FOR EACH STATEMENT EXECUTE PROCEDURE "check_update"();`
         );
+      });
+
+      it('should throw if both replaceTrigger and constraint are true', () => {
+        expect(() =>
+          createTriggerFn(
+            {
+              name: 'accounts',
+              schema: 'myschema',
+            },
+            'check_update',
+            {
+              language: 'plpgsql',
+              operation: 'UPDATE',
+              when: 'BEFORE',
+              replaceTrigger: true,
+              constraint: true,
+            },
+            'a'
+          )
+        ).toThrow('Cannot set both "replaceTrigger" and "constraint" to true');
       });
 
       describe('updateOf', () => {

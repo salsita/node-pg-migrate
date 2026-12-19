@@ -23,13 +23,22 @@
 | `when`           | `string`                  | `BEFORE`, `AFTER`, or `INSTEAD OF`                        |
 | `operation`      | `string or array[string]` | `INSERT`, `UPDATE[ OF ...]`, `DELETE` or `TRUNCATE`       |
 | `updateOf`       | `string or array[string]` | Columns restricting the `UPDATE` event; see below         |
-| `constraint`     | `boolean`                 | Creates constraint trigger                                |
+| `replaceTrigger` | `boolean`                 | Create or replace trigger (see note below)                |
+| `constraint`     | `boolean`                 | Creates constraint trigger (see replaceTrigger note)      |
 | `function`       | [Name](/migrations/#type) | The name of procedure to execute                          |
 | `functionParams` | `array`                   | Parameters of the procedure                               |
 | `level`          | `string`                  | `STATEMENT`, or `ROW`                                     |
 | `condition`      | `string`                  | Condition to met to execute trigger                       |
 | `deferrable`     | `boolean`                 | Flag for deferrable constraint trigger                    |
 | `deferred`       | `boolean`                 | Flag for initially deferred deferrable constraint trigger |
+
+### Notes on replaceTrigger
+
+The `replaceTrigger` flag is intended to add "OR REPLACE" to the CREATE TRIGGER definition. This is intentionally different that the `replace` boolean flag as that adds "OR REPLACE" to a _**CREATE FUNCTION**_ definition.
+
+Using the automatic down migration with `replaceTrigger` will cause the trigger to be removed; it will not put the previous trigger back. You will need to create an explicit down migration if you wish to maintain the previous version.
+
+If you set `replaceTrigger` to true, you cannot also set `constraint` to true.
 
 ### Column-specific UPDATE triggers
 

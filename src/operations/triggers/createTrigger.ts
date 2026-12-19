@@ -34,6 +34,7 @@ export function createTrigger(mOptions: MigrationOptions): CreateTrigger {
     definition?: Value
   ) => {
     const {
+      replaceTrigger = false,
       constraint = false,
       condition,
       operation,
@@ -47,6 +48,11 @@ export function createTrigger(mOptions: MigrationOptions): CreateTrigger {
 
     const operationList = toArray(operation);
     if (constraint) {
+      if (replaceTrigger) {
+        throw new Error(
+          'Cannot set both "replaceTrigger" and "constraint" to true'
+        );
+      }
       when = 'AFTER';
     }
 
@@ -119,13 +125,14 @@ export function createTrigger(mOptions: MigrationOptions): CreateTrigger {
       ? `${deferrable ? `DEFERRABLE INITIALLY ${deferred ? 'DEFERRED' : 'IMMEDIATE'}` : 'NOT DEFERRABLE'}${nl}`
       : '';
     const conditionClause = condition ? `WHEN (${condition})${nl}` : '';
+    const replaceTriggerStr = replaceTrigger ? ' OR REPLACE' : '';
     const constraintStr = constraint ? ' CONSTRAINT' : '';
     const paramsStr = functionParams.map(escapeValue).join(', ');
     const triggerNameStr = mOptions.literal(triggerName);
     const tableNameStr = mOptions.literal(tableName);
     const functionNameStr = mOptions.literal(functionName);
 
-    const triggerSQL = `CREATE${constraintStr} TRIGGER ${triggerNameStr}${nl}${when} ${operations} ON ${tableNameStr}${nl}${defferStr}FOR EACH ${level}${nl}${conditionClause}EXECUTE PROCEDURE ${functionNameStr}(${paramsStr});`;
+    const triggerSQL = `CREATE${replaceTriggerStr}${constraintStr} TRIGGER ${triggerNameStr}${nl}${when} ${operations} ON ${tableNameStr}${nl}${defferStr}FOR EACH ${level}${nl}${conditionClause}EXECUTE PROCEDURE ${functionNameStr}(${paramsStr});`;
 
     const fnSQL = definition
       ? `${createFunction(mOptions)(

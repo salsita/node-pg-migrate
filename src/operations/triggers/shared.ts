@@ -13,6 +13,8 @@ export interface TriggerOptions {
    */
   updateOf?: string | string[];
 
+  replaceTrigger?: boolean;
+
   constraint?: boolean;
 
   function?: Name;
