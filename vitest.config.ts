@@ -9,6 +9,7 @@ export default defineConfig({
           name: 'integration',
           environment: 'node',
           include: ['test/integration/**/*.spec.ts'],
+          globalSetup: ['test/integration/global-setup.ts'],
         },
       },
       {

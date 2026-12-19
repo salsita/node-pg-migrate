@@ -9,6 +9,7 @@ import type {
 } from '../../src';
 import { getMigrationStatus, runner } from '../../src';
 import {
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -26,7 +27,7 @@ describe.each(PG_VERSIONS)(
       container = await setupPostgresDatabase(`postgres:${version}-alpine`);
       client = new pg.Client(container.getConnectionUri());
       await client.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
     beforeEach(async () => {
       await client.query('DROP SCHEMA IF EXISTS "app""data" CASCADE');
     });
@@ -337,6 +338,10 @@ describe.each(PG_VERSIONS)(
         migrationsSchema: 'app"data',
         log: () => {},
       });
+      expect(status.map(({ name }) => name)).toEqual([
+        '001_first',
+        '002_second',
+      ]);
       const before = await history();
       for (const checkIntegrity of [false, true]) {
         const reverted = await run(migrations, {
@@ -346,7 +351,7 @@ describe.each(PG_VERSIONS)(
           checkOrder: false,
           checkIntegrity,
         });
-        expect(reverted.map(({ name }) => name)).toEqual([status.at(-1)?.name]);
+        expect(reverted.map(({ name }) => name)).toEqual(['002_second']);
       }
       expect(await history()).toEqual(before);
     });

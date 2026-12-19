@@ -17,6 +17,7 @@ import {
 } from 'vitest';
 import { runner } from '../../src';
 import {
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -47,7 +48,7 @@ describe.each(PG_VERSIONS)(
       );
       observer = new pg.Client(container.getConnectionUri());
       await observer.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       if (observer) {
@@ -220,6 +221,32 @@ describe.each(PG_VERSIONS)(
         })
       ).resolves.toEqual([]);
     }
+
+    it('uses ID order for rehash and checked redo after a backwards clock jump', async () => {
+      await standardMigrations();
+      await additionalMigration(third, 'third');
+      await cli('up', ['--check-integrity']);
+      await seedData();
+      // Reversing all three timestamps also exercises the remaining history
+      // read between the down and up phases of redo.
+      await observer.query(`UPDATE redo.pgmigrations
+        SET run_on = TIMESTAMP '2026-01-01' - id * INTERVAL '1 microsecond'`);
+      const before = await history();
+      const names = [first, second, third].join(', ');
+
+      const preview = await cli('rehash', ['--dry-run']);
+      expect(preview.stdout).toContain(`Unchanged: ${names}`);
+      const rehashed = await cli('rehash');
+      expect(rehashed.stdout).toContain(
+        `Accepting current up SQL for: ${names}`
+      );
+      expect(await history()).toEqual(before);
+
+      await cli('redo', ['1', '--check-integrity']);
+      expect(await events()).toEqual(['third:down', 'third:up']);
+      expect((await history()).slice(0, 2)).toEqual(before.slice(0, 2));
+      await expectDataPreserved();
+    });
 
     it('checks helper-generated SQL before redo and accepts changes only with rehash', async () => {
       const table = ['--migrations-table', 'his"tory'];
