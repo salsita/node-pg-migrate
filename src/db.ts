@@ -33,6 +33,17 @@ export interface DB {
   ): Promise<any[]>;
 }
 
+/** Internal guard for actions whose SQL must be reproducible without a connection. */
+export class DisconnectedDB implements DB {
+  readonly query: () => never;
+  readonly select: () => never;
+
+  constructor(refuseAccess: () => never) {
+    this.query = refuseAccess;
+    this.select = refuseAccess;
+  }
+}
+
 export interface DBConnection extends DB {
   createConnection(): Promise<void>;
 

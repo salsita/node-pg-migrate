@@ -11,6 +11,7 @@ import type ConnectionParametersType from 'pg/lib/connection-parameters';
 import type { FilenameFormat } from '../migration';
 import {
   advisoryLockModeArg,
+  checkIntegrityArg,
   checkOrderArg,
   createMigrationsSchemaArg,
   createSchemaArg,
@@ -57,6 +58,7 @@ export interface ResolvedConfig {
   migrationsFileLanguage: MigrationFileLanguage;
   migrationsFilenameFormat: FilenameFormat;
   templateFileName: string | undefined;
+  checkIntegrity: boolean | undefined;
   checkOrder: boolean;
   verbose: boolean;
   decamelize: boolean | undefined;
@@ -204,6 +206,7 @@ export async function resolveConfig(
   let MIGRATIONS_FILE_LANGUAGE = options.migrationFileLanguage;
   let MIGRATIONS_FILENAME_FORMAT = options.migrationFilenameFormat;
   let TEMPLATE_FILE_NAME = options.templateFileName;
+  let CHECK_INTEGRITY = options.checkIntegrity;
   let CHECK_ORDER = options.checkOrder;
   let VERBOSE = options.verbose;
   let DECAMELIZE = options.decamelize;
@@ -279,6 +282,12 @@ export async function resolveConfig(
         ignorePatternArg,
         json,
         isString
+      );
+      CHECK_INTEGRITY = applyIf(
+        CHECK_INTEGRITY,
+        checkIntegrityArg,
+        json,
+        isBoolean
       );
       CHECK_ORDER = applyIf(CHECK_ORDER, checkOrderArg, json, isBoolean);
       VERBOSE = applyIf(VERBOSE, verboseArg, json, isBoolean);
@@ -380,6 +389,7 @@ export async function resolveConfig(
     migrationsFileLanguage: MIGRATIONS_FILE_LANGUAGE,
     migrationsFilenameFormat: MIGRATIONS_FILENAME_FORMAT,
     templateFileName: TEMPLATE_FILE_NAME,
+    checkIntegrity: CHECK_INTEGRITY,
     checkOrder: CHECK_ORDER,
     verbose: VERBOSE,
     decamelize: DECAMELIZE,

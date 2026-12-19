@@ -118,10 +118,10 @@ function getDatabaseUrl(
 }
 
 /**
- * Handler for the `up`, `down` and `redo` actions.
+ * Handler for the migration runner actions.
  */
 export async function runMigration(
-  action: 'up' | 'down' | 'redo',
+  action: RunnerOption['direction'],
   posArgs: string[],
   options: CliOptions
 ): Promise<void> {
@@ -158,7 +158,7 @@ export async function runMigration(
     }
   }
 
-  const buildOptions = (direction: 'up' | 'down' | 'redo'): RunnerOption => {
+  const buildOptions = (direction: RunnerOption['direction']): RunnerOption => {
     return {
       dryRun,
       databaseUrl: getDatabaseUrl(config, options),
@@ -174,6 +174,7 @@ export async function runMigration(
       count: numMigrations,
       timestamp: TIMESTAMP,
       file: migrationName,
+      checkIntegrity: config.checkIntegrity,
       checkOrder: config.checkOrder,
       verbose: config.verbose,
       direction,
@@ -194,7 +195,9 @@ export async function runMigration(
       console.log(
         dryRun
           ? 'Dry run complete! Nothing was applied.'
-          : 'Migrations complete!'
+          : action === 'rehash'
+            ? 'Migration hashes accepted.'
+            : 'Migrations complete!'
       );
       process.exit(0);
     })

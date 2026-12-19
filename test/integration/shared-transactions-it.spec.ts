@@ -280,7 +280,12 @@ describe.each(targets)(
         await observer.query(`DROP TABLE ${schema}.pgmigrations`);
         await createHistory(idDefinition);
         await migrations();
-        await runner({ ...options('up'), dbClient: client });
+        const checked = {
+          ...options('up'),
+          dbClient: client,
+          checkIntegrity: true,
+        };
+        await runner(checked);
         await observer.query(
           `UPDATE ${schema}.pgmigrations
            SET id = CASE WHEN name = $1 THEN 2 ELSE 1 END,
@@ -306,6 +311,7 @@ describe.each(targets)(
           dbClient: client,
         });
         expect(status.map(({ name }) => name)).toEqual([first, second]);
+        await expect(runner(checked)).resolves.toEqual([]);
       }
     );
 

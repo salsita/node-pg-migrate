@@ -1,4 +1,5 @@
 import type { DB } from './db';
+import { DisconnectedDB } from './db';
 import type { Logger } from './logger';
 import type { MigrationOptions } from './migrationOptions';
 import * as casts from './operations/casts';
@@ -1032,10 +1033,11 @@ export class MigrationBuilder {
     // `db.query` and `db.select` are standalone closures created by `db()`,
     // not bound methods, so unbinding them here is safe.
     /* oxlint-disable typescript/unbound-method */
-    this.db = {
-      query: wrapDB(db.query),
-      select: wrapDB(db.select),
-    };
+    // The guard must see even a caught attempt to query in reverse mode.
+    this.db =
+      db instanceof DisconnectedDB
+        ? db
+        : { query: wrapDB(db.query), select: wrapDB(db.select) };
     /* oxlint-enable typescript/unbound-method */
   }
 

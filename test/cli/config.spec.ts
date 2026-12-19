@@ -26,6 +26,15 @@ describe('cli', () => {
       ).resolves.toMatchObject({ schema: ['public'], schemaIsDefault: false });
     });
 
+    it('lets CLI configuration enable integrity checks for deployments', async () => {
+      jitiImport.mockResolvedValue({ 'check-integrity': true });
+      await expect(
+        resolveConfig({ configFile: 'migrations.config.js' })
+      ).resolves.toMatchObject({
+        checkIntegrity: true,
+      });
+    });
+
     it('should not mark a schema from a config file as a default', async () => {
       jitiImport.mockResolvedValue({ schema: 'app' });
 

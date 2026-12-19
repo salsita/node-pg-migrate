@@ -52,6 +52,10 @@ if it is used in current and all following migrations (until changed again).
 > when a synchronous function returns, its returned Promise resolves, or its
 > `run()` callback is called.
 
+When [migration integrity checking](/cli#migration-integrity) is enabled, the runner
+re-evaluates applied up actions. Keep their SQL deterministic and their JavaScript
+free of external side effects so verification can safely collect the commands.
+
 ## Automatic Down Migrations
 
 If `export const down` is not present in a migration, node-pg-migrate will try to automatically infer the operations that
@@ -121,6 +125,12 @@ created in the same migration, queue the insert with
 Direct queries also run before the migration's own `BEGIN`, so unless migrations
 share a single transaction (`singleTransaction`, the CLI default), a write made
 with `pgm.db.query()` is not rolled back if a queued statement fails.
+
+With [integrity checking](../cli#migration-integrity), use queued operations
+throughout `up`. Verification and rehashing regenerate that SQL without a database
+connection. An explicit `down` action can still query the database after verification.
+See [checked previews](../api#migration-integrity) for the restrictions inside a
+caller-owned transaction.
 
 ## Using schemas
 
