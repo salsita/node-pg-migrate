@@ -143,9 +143,10 @@ a  b$x$; -- comment
         await pgm.db.query('SELECT 1;');
         done?.();
       });
-      await expect(migration[method]('up')).rejects.toThrow(
-        /0001_test used pgm.db during up/
-      );
+      await expect(migration[method]('up')).rejects.toMatchObject({
+        name: 'IntegrityDbAccessError',
+        message: expect.stringContaining('0001_test used pgm.db during up'),
+      });
       expect(query).not.toHaveBeenCalled();
       expect(select).not.toHaveBeenCalled();
     }
