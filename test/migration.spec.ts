@@ -39,6 +39,33 @@ describe('migration', () => {
     dbMock.query = queryMock;
   });
 
+  it('quotes both history identifiers when marking a migration up and down', async () => {
+    const migration = new Migration(
+      dbMock,
+      callbackMigration,
+      actionsCallback,
+      {
+        ...options,
+        migrationsSchema: 'App "West"',
+        migrationsTable: 'run "log"',
+      },
+      {},
+      logger
+    );
+
+    await migration.markAsRun('up');
+    await migration.markAsRun('down');
+
+    expect(queryMock).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('INSERT INTO "App ""West"""."run ""log""" ')
+    );
+    expect(queryMock).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('DELETE FROM "App ""West"""."run ""log""" ')
+    );
+  });
+
   describe('getMigrationFilePaths', () => {
     it('should resolve files directly in `dir`', async () => {
       const dir = 'test/migrations';

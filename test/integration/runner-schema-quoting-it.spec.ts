@@ -1,5 +1,4 @@
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import type { ClientConfig } from 'pg';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runner } from '../../src';
@@ -35,48 +34,71 @@ describe.each(PG_VERSIONS)(
       }
     });
 
-    it('creates schemas and the migrations table with quoted identifiers', async () => {
-      const databaseUrl: ClientConfig = {
-        host: pgContainer.getHost(),
-        port: pgContainer.getPort(),
-        user: pgContainer.getUsername(),
-        password: pgContainer.getPassword(),
-        database: pgContainer.getDatabase(),
-      };
-      const schemas = ['App "West"', 'tenant space'];
-      const migrationsSchema = 'History "Archive"';
-
-      await runner({
-        databaseUrl,
+    it.each([
+      {
+        migrationsSchema: 'History "Archive"',
         migrationsTable: 'pgmigrations',
-        dir: 'test/cockroach',
-        direction: 'up',
-        count: 0,
-        noLock: true,
-        schema: schemas,
-        createSchema: true,
-        migrationsSchema,
-        createMigrationsSchema: true,
-      });
+        decamelize: false,
+      },
+      {
+        migrationsSchema: "Owner's archive",
+        migrationsTable: 'run "log"',
+        decamelize: false,
+      },
+      {
+        migrationsSchema: undefined,
+        migrationsTable: 'runLog',
+        decamelize: true,
+      },
+    ])(
+      'applies and reverts a migration with quoted schemas %o',
+      async ({ migrationsSchema, migrationsTable, decamelize }) => {
+        const client = new pg.Client(pgContainer.getConnectionUri());
+        const schema = ['App "West"', 'tenant, "East"'];
+        const options = {
+          dbClient: client,
+          migrationsTable,
+          dir: 'test/cockroach',
+          count: 1,
+          noLock: true,
+          schema,
+          createSchema: true,
+          migrationsSchema,
+          createMigrationsSchema: true,
+          decamelize,
+        };
 
-      const client = new pg.Client(databaseUrl);
-      await client.connect();
-      try {
-        const result = await client.query(
-          `
-            SELECT table_schema
-            FROM information_schema.tables
-            WHERE table_schema = ANY($1::text[])
-              AND table_name = 'pgmigrations'
-            ORDER BY table_schema
-          `,
-          [[migrationsSchema]]
-        );
+        await client.connect();
+        try {
+          const applied = await runner({ ...options, direction: 'up' });
+          expect(applied.map(({ name }) => name)).toEqual(['004_table']);
+          const path = await client.query(
+            'SELECT current_schemas(false)::text[] AS schemas'
+          );
+          expect(path.rows).toEqual([{ schemas: schema }]);
 
-        expect(result.rows).toEqual([{ table_schema: migrationsSchema }]);
-      } finally {
-        await client.end();
+          const tables = await client.query(
+            `SELECT table_schema, table_name FROM information_schema.tables
+             WHERE table_name IN ($1, 't1') ORDER BY table_name COLLATE "C"`,
+            [migrationsTable]
+          );
+          expect(tables.rows).toEqual([
+            {
+              table_schema: migrationsSchema ?? schema[0],
+              table_name: migrationsTable,
+            },
+            { table_schema: schema[0], table_name: 't1' },
+          ]);
+
+          const reverted = await runner({ ...options, direction: 'down' });
+          expect(reverted).toEqual(applied);
+          await expect(
+            runner({ ...options, direction: 'down' })
+          ).resolves.toEqual([]);
+        } finally {
+          await client.end();
+        }
       }
-    });
+    );
   }
 );

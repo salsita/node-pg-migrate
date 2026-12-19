@@ -65,6 +65,12 @@ await runner({
 | `decamelize`                | `boolean`                                   | Runs [`decamelize`](https://github.com/salsita/node-pg-migrate/blob/main/src/utils/decamelize.ts) on table/column/etc. names                                                                                                                                                                            |
 | `migrationLoaderStrategies` | `MigrationLoaderStrategy[]`                 | Allows custom loading strategies based on file extensions. If omitted, default behavior is used. See [Migration Loading Strategies](migration-loading-strategies).                                                                                                                                      |
 
+Pass schema names as written, including any embedded quotes. For example,
+`schema: ['App "West"', 'tenant, "East"']` sets two `search_path` entries in
+that order. The first schema holds the history table unless you specify
+`migrationsSchema`. The runner preserves `schema`, `migrationsSchema` and
+`migrationsTable` exactly as supplied, even with `decamelize: true`.
+
 ### MigrationLoaderStrategy
 
 ```ts
