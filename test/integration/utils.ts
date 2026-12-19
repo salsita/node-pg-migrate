@@ -18,6 +18,18 @@ export const INTEGRATION_TIMEOUT = Number(
 );
 
 /**
+ * Timeout for the `beforeAll` hook that starts a test file's PostgreSQL container.
+ *
+ * Starting a container is infrastructure, not the code under test, and it slows down when
+ * several Vitest workers start containers at the same time. With the 30 s test timeout it
+ * occasionally ran out (`HookTimeoutError: Hook timed out in 30000ms`), so it gets its own,
+ * larger budget. Reads from the `INTEGRATION_SETUP_TIMEOUT` environment variable.
+ */
+export const INTEGRATION_SETUP_TIMEOUT = Number(
+  process.env.INTEGRATION_SETUP_TIMEOUT ?? 120_000
+);
+
+/**
  * Promisified version of Node.js `child_process.exec` for running shell commands asynchronously.
  */
 // `exec` returns a `ChildProcess` instead of `void`, which is the documented

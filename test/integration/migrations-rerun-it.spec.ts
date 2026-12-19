@@ -12,6 +12,7 @@ import {
 import {
   cleanupDatabase,
   exec,
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -68,7 +69,7 @@ describe.each(PG_VERSIONS)(
 
       client = new Client({ connectionString: pgContainer.getConnectionUri() });
       await client.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       if (client) {
@@ -149,7 +150,7 @@ describe.each(PG_VERSIONS)(
       table = 'pgmigrations'
     ): Promise<string[]> {
       const { rows } = await client.query<{ name: string }>(
-        `SELECT name FROM "${schema}"."${table}" ORDER BY run_on, id`
+        `SELECT name FROM "${schema}"."${table}" ORDER BY id`
       );
 
       return rows.map((row) => row.name);

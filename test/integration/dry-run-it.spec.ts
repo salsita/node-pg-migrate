@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, it } from 'vitest';
 import {
   cleanupDatabase,
   exec,
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   psqlSelect,
@@ -26,7 +27,7 @@ describe.each(PG_VERSIONS)(
         `postgres:${postgresVersion}-alpine`,
         `test_dry_run_pg_${postgresVersion}`
       );
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       if (pgContainer) {

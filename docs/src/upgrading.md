@@ -49,6 +49,66 @@ that reads this option and passes it to an API accepting `MigrationDirection` (`
 
 ### Breaking changes
 
+#### Applied migration history order
+
+Applied migrations on PostgreSQL are now ordered by `id` when the column is a
+built-in integer type and uses an identity or direct `nextval()` sequence with
+a positive increment, `CACHE 1`, and `NO CYCLE`. Other histories use `run_on`, then
+`id`. This includes noninteger IDs, descending, cached or cycling sequences,
+unavailable or ambiguous sequence metadata, and CockroachDB histories. A backwards
+clock jump can still affect histories that use timestamp order.
+
+On PostgreSQL, the runner falls back to timestamp order if the role cannot
+inspect the sequence metadata. Two roles reading the same history can therefore
+get different `checkOrder` results, select different migrations for rollback or
+`redo`, and see different orders in `status`.
+
+To check catalog access, replace `migrator` and `readonly` with the roles you
+use to run or inspect migrations.
+
+```sql
+SELECT r.rolname,
+       pg_catalog.has_table_privilege(r.oid, 'pg_catalog.pg_attribute', 'SELECT')
+   AND pg_catalog.has_table_privilege(r.oid, 'pg_catalog.pg_attrdef', 'SELECT')
+   AND pg_catalog.has_table_privilege(r.oid, 'pg_catalog.pg_depend', 'SELECT')
+   AND pg_catalog.has_table_privilege(r.oid, 'pg_catalog.pg_sequence', 'SELECT')
+   AND pg_catalog.has_function_privilege(
+         r.oid,
+         'pg_catalog.pg_get_expr(pg_catalog.pg_node_tree, pg_catalog.oid)',
+         'EXECUTE'
+       ) AS can_inspect_sequence
+FROM pg_catalog.pg_roles AS r
+WHERE r.rolname IN ('migrator', 'readonly');
+```
+
+A `true` result means the role has all five privileges needed to inspect the
+metadata. The runner uses `id` order only if the column and sequence also meet
+the conditions above.
+
+Before upgrading, compare the two orders. Replace `pgmigrations` with the
+schema-qualified name of your history table if you use a custom schema or
+table, for example `"app"."migration_history"`.
+
+```sql
+SELECT name, id, run_on
+FROM (
+  SELECT name, id, run_on,
+         row_number() OVER (ORDER BY id) AS by_id,
+         row_number() OVER (ORDER BY run_on, id) AS by_run_on
+  FROM pgmigrations
+) h
+WHERE by_id <> by_run_on
+ORDER BY id;
+```
+
+No rows means both orders agree for the current history. Each returned row
+changes position under ID ordering. Verify when those migrations actually ran
+before using `down` or `redo`.
+
+The runner trusts the current sequence settings reported by the catalog.
+IDs may not reflect application order if the history was imported or edited,
+the sequence was reset, or it ever used a cache larger than one.
+
 #### PostgreSQL 14 is no longer supported
 
 PostgreSQL 14 reached end of life in November 2026. `v10` requires
@@ -432,17 +492,21 @@ See [Grant Operations](migrations/grants) for examples.
 
 #### Sequence options keep `0`
 
-`minvalue`, `maxvalue` and `start` in `createSequence`, `alterSequence` and
-identity columns (`sequenceGenerated`) used to be dropped when set to `0`, so
-PostgreSQL applied its defaults instead (for example `MINVALUE 1`). In
-`alterSequence`, `restart: 0` was omitted when other options produced SQL; on its
-own, it threw `No sequence options provided for alterSequence`. These zero values
-are now emitted, including `RESTART WITH 0`. A migration that passed `0` and was
-applied with v9 created a sequence with the defaults; replaying it on a new
-database now creates the sequence as written. `start: 0` without
-`minvalue: 0` now fails with `START value (0) cannot be less than MINVALUE (1)`
-instead of silently starting at 1, and `restart: 0` fails the same way on a
-sequence whose minimum is still 1; add `minvalue: 0`.
+In v9, `createSequence`, `alterSequence` and identity columns
+(`sequenceGenerated`) omitted `minvalue`, `maxvalue` and `start` when set to `0`.
+When creating a sequence, PostgreSQL used its defaults for the omitted options
+(for example, `MINVALUE 1` for an ascending sequence). Replaying the same
+migration on a new database now sends the explicit zero values to PostgreSQL.
+
+In `alterSequence`, v9 also omitted `restart: 0`. If other options produced SQL,
+the sequence was not restarted. If `restart: 0` was the only option or none of
+the others produced SQL, the call threw
+`No sequence options provided for alterSequence`. It now emits `RESTART WITH 0`.
+
+Creating an ascending sequence with `start: 0` but no `minvalue: 0` now fails with
+`START value (0) cannot be less than MINVALUE (1)` instead of silently starting
+at 1. Likewise, `restart: 0` fails if the sequence's minimum is still 1.
+Add `minvalue: 0` to allow zero in either case.
 
 ## From v8 to v9
 

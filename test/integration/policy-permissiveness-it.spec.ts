@@ -14,6 +14,7 @@ import {
 } from 'vitest';
 import { runner } from '../../src';
 import {
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -46,7 +47,7 @@ describe.each(PG_VERSIONS)(
       readerUri.password = 'policy_reader';
       reader = new pg.Client(readerUri.toString());
       await reader.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       try {

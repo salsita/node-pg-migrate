@@ -21,7 +21,11 @@ import {
   createTlsCertificates,
   setupTlsPostgresDatabase,
 } from './tls-fixtures';
-import { INTEGRATION_TIMEOUT, PG_VERSIONS } from './utils';
+import {
+  INTEGRATION_SETUP_TIMEOUT,
+  INTEGRATION_TIMEOUT,
+  PG_VERSIONS,
+} from './utils';
 
 // execFile returns a ChildProcess, matching Node's promisify convention.
 // oxlint-disable-next-line typescript/strict-void-return
@@ -58,7 +62,7 @@ describe.each(PG_VERSIONS)(
         ssl: { ca, rejectUnauthorized: true },
       });
       await client.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       if (client) {
