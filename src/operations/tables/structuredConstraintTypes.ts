@@ -29,7 +29,7 @@ type ColumnKeyOptions = Timing & {
 type ForeignOptions = Timing &
   Pick<ReferencesOptions, 'match' | 'onDelete' | 'onUpdate'>;
 
-type CheckOptions = { deferrable?: false };
+type CheckOptions = { deferrable?: false; deferred?: false };
 type Check<E> = CheckOptions &
   ({ type: 'CHECK'; expression: E } | { type?: 'CHECK'; check: E });
 

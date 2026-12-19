@@ -54,6 +54,8 @@ const migrations: MigrationMap = {
               {
                 type: 'CHECK',
                 name: 'positiveTicket',
+                deferrable: false,
+                deferred: false,
                 expression: (c) => `${c} > 0`,
               },
             ],

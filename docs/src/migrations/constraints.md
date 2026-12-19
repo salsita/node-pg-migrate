@@ -58,8 +58,9 @@ typed entries. A single entry cannot combine different constraint types.
 
 PK, UNIQUE, FK and EXCLUDE accept `deferrable: true`, which defaults to
 `INITIALLY IMMEDIATE`. Add `deferred: true` to check the constraint at commit
-by default. PostgreSQL checks CHECK constraints immediately. An explicit
-`deferrable: false` on a CHECK has no effect. Other timing options are rejected.
+by default. PostgreSQL checks CHECK constraints immediately. For CHECK,
+the builder accepts `deferrable: false` and `deferred: false`, separately or
+together, without adding a timing clause. It rejects `true` for either option.
 
 PostgreSQL can combine equivalent PRIMARY KEY and UNIQUE indexes in a single
 table definition and retain only one constraint name. The builder rejects

@@ -344,10 +344,10 @@ export function createConstraintRenderer(
     }
     const column = typeof context === 'object' ? context.column : undefined;
     const allowed = ['type', 'name', 'comment'];
-    if (type !== 'CHECK') {
-      allowed.push('deferrable', 'deferred');
-    } else if (definition.deferrable === false) {
-      allowed.push('deferrable');
+    for (const key of ['deferrable', 'deferred'] as const) {
+      if (type !== 'CHECK' || definition[key] === false) {
+        allowed.push(key);
+      }
     }
 
     let body = '';

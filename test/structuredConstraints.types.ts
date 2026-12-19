@@ -101,7 +101,7 @@ export function checkConstraintTypes(
     code: { type: 'integer', unique: { index } },
     score: {
       type: 'integer',
-      check: { expression: 'score > 0', deferrable: false },
+      check: { expression: 'score > 0', deferrable: false, deferred: false },
     },
   });
   pgm.createTable('keys', {
@@ -126,7 +126,10 @@ export function checkConstraintTypes(
   };
   pgm.addColumns('keys', shorthands);
 
-  // @ts-expect-error: CHECK constraints cannot be deferred.
+  pgm.addConstraint('accounts', { check: 'id > 0', deferred: false });
+  // @ts-expect-error: CHECK constraints cannot be initially deferred.
+  pgm.addConstraint('accounts', { check: 'id > 0', deferred: true });
+  // @ts-expect-error: CHECK constraints cannot be deferrable.
   pgm.addConstraint('accounts', {
     type: 'CHECK',
     expression: 'id > 0',

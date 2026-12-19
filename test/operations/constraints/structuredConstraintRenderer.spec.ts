@@ -85,9 +85,13 @@ describe('structured constraint rendering', () => {
     );
   });
 
-  it('accepts explicit deferrable false on CHECK without adding a timing clause', () => {
+  it.each([
+    { deferrable: false },
+    { deferred: false },
+    { deferrable: false, deferred: false },
+  ] as const)('omits timing clauses on CHECK with %o', (options) => {
     const { render } = createConstraintRenderer('t', options1);
-    expect(render({ check: 'true', deferrable: false }, 'table').sql).toBe(
+    expect(render({ check: 'true', ...options }, 'table').sql).toBe(
       'CONSTRAINT "t_chck" CHECK (true)'
     );
   });
@@ -156,6 +160,7 @@ describe('structured constraint rendering', () => {
     [{ check: 'x', expression: 'y' }, /once/i],
     [{ check: 'x', deferrable: true }, /does not support.*deferrable/i],
     [{ check: 'x', deferrable: 'false' }, /does not support.*deferrable/i],
+    [{ check: 'x', deferred: 'false' }, /does not support.*deferred/i],
     [
       { check: 'x', deferrable: false, deferred: true },
       /does not support.*deferred/i,
