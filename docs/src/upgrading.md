@@ -508,6 +508,16 @@ Creating an ascending sequence with `start: 0` but no `minvalue: 0` now fails wi
 at 1. Likewise, `restart: 0` fails if the sequence's minimum is still 1.
 Add `minvalue: 0` to allow zero in either case.
 
+#### Role connection limit keeps `0`
+
+`limit: 0` in `createRole` and `alterRole` used to be dropped, so `createRole`
+created a role without a connection limit and `alterRole` with only
+`limit: 0` generated no SQL. It now emits `CONNECTION LIMIT 0`. Upgrading does
+not change existing roles: a migration that passed `0` and was applied with v9
+did not set a limit, and it is not run again. A pending or replayed migration
+with `limit: 0` now sets the limit as written, so the role cannot open new
+connections unless it is a superuser. Use `limit: -1` for no limit.
+
 ## From v8 to v9
 
 `v9` is a **bridge release**: it modernizes the internals (new TypeScript
