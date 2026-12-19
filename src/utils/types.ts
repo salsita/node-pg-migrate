@@ -1,6 +1,9 @@
 import type { FunctionParamType } from '../operations/functions';
 import type { Type } from '../operations/generalTypes';
-import type { ColumnDefinition, ColumnDefinitions } from '../operations/tables';
+import type {
+  ColumnDefinitionInput,
+  ColumnDefinitionsInput,
+} from '../operations/tables';
 
 const TYPE_ADAPTERS: Readonly<Record<string, string>> = Object.freeze({
   int: 'integer',
@@ -11,20 +14,24 @@ const TYPE_ADAPTERS: Readonly<Record<string, string>> = Object.freeze({
   bool: 'boolean',
 });
 
-const DEFAULT_TYPE_SHORTHANDS: Readonly<ColumnDefinitions> = Object.freeze({
-  id: { type: 'serial', primaryKey: true }, // convenience type for serial primary keys
-});
+const DEFAULT_TYPE_SHORTHANDS: Readonly<ColumnDefinitionsInput> = Object.freeze(
+  {
+    id: { type: 'serial', primaryKey: true }, // convenience type for serial primary keys
+  }
+);
 
 // some convenience adapters -- see above
 export function applyTypeAdapters(type: string): string {
   return Object.hasOwn(TYPE_ADAPTERS, type) ? TYPE_ADAPTERS[type] : type;
 }
 
-function toType(type: string | Readonly<ColumnDefinition>): ColumnDefinition {
+function toType(
+  type: string | Readonly<ColumnDefinitionInput>
+): ColumnDefinitionInput {
   return typeof type === 'string' ? { type } : type;
 }
 
-function removeType<TColumnDefinition extends Readonly<ColumnDefinition>>({
+function removeType<TColumnDefinition extends Readonly<ColumnDefinitionInput>>({
   // oxlint-disable-next-line typescript/no-unused-vars
   type,
   ...rest
@@ -34,16 +41,16 @@ function removeType<TColumnDefinition extends Readonly<ColumnDefinition>>({
 
 export function applyType(
   type: Readonly<Type>,
-  extendingTypeShorthands: Readonly<ColumnDefinitions> = {}
-): ColumnDefinition & FunctionParamType {
-  const typeShorthands: ColumnDefinitions = {
+  extendingTypeShorthands: Readonly<ColumnDefinitionsInput> = {}
+): ColumnDefinitionInput & FunctionParamType {
+  const typeShorthands: ColumnDefinitionsInput = {
     ...DEFAULT_TYPE_SHORTHANDS,
     ...extendingTypeShorthands,
   };
 
   const options = toType(type);
 
-  let ext: ColumnDefinition | null = null;
+  let ext: ColumnDefinitionInput | null = null;
   const types: string[] = [options.type];
   let lastType = options.type;
 

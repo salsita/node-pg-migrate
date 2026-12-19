@@ -46,6 +46,21 @@ These shorthands are inherited from previous migrations. You can override/change
 for a given shorthand name
 if it is used in current and all following migrations (until changed again).
 
+A type shorthand can carry a [constraint array](columns.md#independent-column-constraints).
+
+```js
+export const shorthands = {
+  count: {
+    type: 'integer',
+    constraints: [{ check: (column) => `${column} >= 0` }],
+  },
+};
+```
+
+This definition can be reused on different columns. The callback receives the identifier of each
+concrete column. A column's own `constraints` property overrides the inherited
+array, following the same rules as other shorthand properties.
+
 > [!IMPORTANT]
 > Migration operations such as `pgm.createTable()` and `pgm.sql()` queue SQL
 > statements. The runner executes them in order after `up` or `down` completes:

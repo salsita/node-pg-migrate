@@ -3,6 +3,7 @@ import { createJiti } from 'jiti';
 import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Logger } from './logger';
+import type { ColumnDefinitionsInput } from './operations/tables';
 import type { MigrationBuilderActions } from './sqlMigration';
 import {
   createSqlMigrationAction,
@@ -51,7 +52,7 @@ export interface MigrationUnit {
   /**
    * The migration builder actions that are contained within the migration files.
    */
-  actions: MigrationBuilderActions;
+  actions: MigrationBuilderActions<ColumnDefinitionsInput>;
 }
 
 /**
@@ -139,7 +140,7 @@ export function createDefaultMigrationLoader(
     // Load migrations sequentially to avoid unnecessary parallelism and
     // potential handle pressure from many concurrent imports.
     for (const filePath of filePaths) {
-      const action: MigrationBuilderActions =
+      const action: MigrationBuilderActions<ColumnDefinitionsInput> =
         await jitiInstance.import(filePath);
       migrationUnits.push({
         id: filePath,
@@ -327,7 +328,7 @@ function sqlGroupId(group: SqlGroup): string {
  * @returns The migration unit.
  */
 async function readSqlFileGroup(group: SqlGroup): Promise<MigrationUnit> {
-  let actions: MigrationBuilderActions;
+  let actions: MigrationBuilderActions<ColumnDefinitionsInput>;
 
   if (group.single) {
     actions = await sqlMigration(group.single);
