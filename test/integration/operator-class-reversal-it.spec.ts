@@ -15,6 +15,7 @@ import {
 import { runner } from '../../src';
 import { quote } from '../../src/utils/quote';
 import {
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -85,7 +86,7 @@ describe.each(PG_VERSIONS)(
       await client.query(
         'CREATE ACCESS METHOD mymethod TYPE INDEX HANDLER pg_catalog.bthandler'
       );
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       try {

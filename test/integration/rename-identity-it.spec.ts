@@ -14,6 +14,7 @@ import { MigrationBuilder, PgLiteral } from '../../src';
 import { db } from '../../src/db';
 import { quote } from '../../src/utils/quote';
 import {
+  INTEGRATION_SETUP_TIMEOUT,
   INTEGRATION_TIMEOUT,
   PG_VERSIONS,
   setupPostgresDatabase,
@@ -255,7 +256,7 @@ describe.each(PG_VERSIONS)(
       );
       client = new pg.Client(container.getConnectionUri());
       await client.connect();
-    }, INTEGRATION_TIMEOUT);
+    }, INTEGRATION_SETUP_TIMEOUT);
 
     afterAll(async () => {
       if (client) {
