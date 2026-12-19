@@ -7,7 +7,12 @@ import { getMigrationFilePaths, Migration } from './migration';
 import type { MigrationLoaderConfig } from './migrationLoader';
 import { loadMigrationUnits } from './migrationLoader';
 import type { ColumnDefinitions } from './operations/tables';
-import { createSchemalize, getMigrationTableSchema, getSchemas } from './utils';
+import {
+  getMigrationTableName,
+  getMigrationTableSchema,
+  getSchemas,
+  quote,
+} from './utils';
 
 type AdvisoryLockMode = 'fail' | 'wait';
 
@@ -260,22 +265,18 @@ async function ensureMigrationsTable(
 ): Promise<void> {
   try {
     const schema = getMigrationTableSchema(options);
-    const { migrationsTable } = options;
-    const fullTableName = createSchemalize({
-      shouldDecamelize: Boolean(options.decamelize),
-      shouldQuote: true,
-    })({
-      schema,
-      name: migrationsTable,
-    });
+    const fullTableName = getMigrationTableName(options, schema);
+    const names = [schema, options.migrationsTable];
 
     const migrationTables = await db.select(
-      `SELECT table_name FROM information_schema.tables WHERE table_schema = '${schema}' AND table_name = '${migrationsTable}'`
+      'SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2',
+      names
     );
 
     if (migrationTables && migrationTables.length === 1) {
       const primaryKeyConstraints = await db.select(
-        `SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = '${schema}' AND table_name = '${migrationsTable}' AND constraint_type = 'PRIMARY KEY'`
+        "SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = $1 AND table_name = $2 AND constraint_type = 'PRIMARY KEY'",
+        names
       );
 
       if (!primaryKeyConstraints || primaryKeyConstraints.length !== 1) {
@@ -297,19 +298,9 @@ async function getRunMigrations(
   db: DBConnection,
   options: RunnerOption
 ): Promise<string[]> {
-  const schema = getMigrationTableSchema(options);
-  const { migrationsTable } = options;
-  const fullTableName = createSchemalize({
-    shouldDecamelize: Boolean(options.decamelize),
-    shouldQuote: true,
-  })({
-    schema,
-    name: migrationsTable,
-  });
-
   return db.column(
     nameColumn,
-    `SELECT ${nameColumn} FROM ${fullTableName} ORDER BY ${runOnColumn}, ${idColumn}`
+    `SELECT ${nameColumn} FROM ${getMigrationTableName(options)} ORDER BY ${runOnColumn}, ${idColumn}`
   );
 }
 
@@ -445,19 +436,17 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
       if (options.createSchema) {
         await Promise.all(
           schemas.map((schema) =>
-            db.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`)
+            db.query(`CREATE SCHEMA IF NOT EXISTS ${quote(schema)}`)
           )
         );
       }
 
-      await db.query(
-        `SET search_path TO ${schemas.map((s) => `"${s}"`).join(', ')}`
-      );
+      await db.query(`SET search_path TO ${schemas.map(quote).join(', ')}`);
     }
 
     if (options.migrationsSchema && options.createMigrationsSchema) {
       await db.query(
-        `CREATE SCHEMA IF NOT EXISTS "${options.migrationsSchema}"`
+        `CREATE SCHEMA IF NOT EXISTS ${quote(options.migrationsSchema)}`
       );
     }
 

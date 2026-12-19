@@ -2,6 +2,11 @@ import type { ClientBase } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { runner } from '../src';
 
+const findTable =
+  'SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2';
+const findPrimaryKey =
+  "SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = $1 AND table_name = $2 AND constraint_type = 'PRIMARY KEY'";
+
 describe('runner', () => {
   it('should return a function', () => {
     expect(runner).toBeTypeOf('function');
@@ -44,7 +49,7 @@ describe('runner', () => {
             });
           }
 
-          case "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'pgmigrations'": {
+          case findTable: {
             return Promise.resolve({
               rows: [], // no migration table
             });
@@ -128,13 +133,13 @@ describe('runner', () => {
             });
           }
 
-          case "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'pgmigrations'": {
+          case findTable: {
             return Promise.resolve({
               rows: [{}], // migration table exists
             });
           }
 
-          case "SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = 'public' AND table_name = 'pgmigrations' AND constraint_type = 'PRIMARY KEY'": {
+          case findPrimaryKey: {
             return Promise.resolve({}); // no primary key constraint found
           }
 
@@ -199,13 +204,13 @@ describe('runner', () => {
             return Promise.resolve();
           }
 
-          case "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'pgmigrations'": {
+          case findTable: {
             return Promise.resolve({
               rows: [{}], // migration table exists
             });
           }
 
-          case "SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = 'public' AND table_name = 'pgmigrations' AND constraint_type = 'PRIMARY KEY'": {
+          case findPrimaryKey: {
             return Promise.resolve({
               rows: [{ constraint_name: 'pk_constraint' }], // primary key exists
             });
@@ -252,13 +257,13 @@ describe('runner', () => {
             });
           }
 
-          case "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'pgmigrations'": {
+          case findTable: {
             return Promise.resolve({
               rows: [{}], // migration table exists
             });
           }
 
-          case "SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = 'public' AND table_name = 'pgmigrations' AND constraint_type = 'PRIMARY KEY'": {
+          case findPrimaryKey: {
             return Promise.resolve({
               rows: [{ constraint_name: 'pk_constraint' }], // primary key exists
             });
@@ -290,6 +295,56 @@ describe('runner', () => {
     // Verify that the query with custom lock value was called
     expect(dbClient.query).toHaveBeenCalledWith(
       `SELECT pg_try_advisory_lock(${customLockValue}) AS "lockObtained"`,
+      undefined
+    );
+  });
+
+  it('should quote configured schema identifiers', async () => {
+    const query = vi.fn((sql: string) =>
+      Promise.resolve({ rows: sql === findTable ? [{}] : [] })
+    );
+    const dbClient = { query } as unknown as ClientBase;
+
+    await expect(
+      runner({
+        dbClient,
+        migrationsTable: 'run "log"',
+        dir: 'test/cockroach',
+        direction: 'up',
+        count: 0,
+        noLock: true,
+        schema: ['App "West"', 'tenant space'],
+        createSchema: true,
+        migrationsSchema: 'History "Archive"',
+        createMigrationsSchema: true,
+      })
+    ).resolves.toEqual([]);
+
+    expect(query).toHaveBeenCalledWith(
+      'CREATE SCHEMA IF NOT EXISTS "App ""West"""',
+      undefined
+    );
+    expect(query).toHaveBeenCalledWith(
+      'CREATE SCHEMA IF NOT EXISTS "tenant space"',
+      undefined
+    );
+    expect(query).toHaveBeenCalledWith(
+      'SET search_path TO "App ""West""", "tenant space"',
+      undefined
+    );
+    expect(query).toHaveBeenCalledWith(
+      'CREATE SCHEMA IF NOT EXISTS "History ""Archive"""',
+      undefined
+    );
+    const names = ['History "Archive"', 'run "log"'];
+    expect(query).toHaveBeenCalledWith(findTable, names);
+    expect(query).toHaveBeenCalledWith(findPrimaryKey, names);
+    expect(query).toHaveBeenCalledWith(
+      'ALTER TABLE "History ""Archive"""."run ""log""" ADD PRIMARY KEY (id)',
+      undefined
+    );
+    expect(query).toHaveBeenCalledWith(
+      'SELECT name FROM "History ""Archive"""."run ""log""" ORDER BY run_on, id',
       undefined
     );
   });

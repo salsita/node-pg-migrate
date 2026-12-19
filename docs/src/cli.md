@@ -108,6 +108,12 @@ You can adjust defaults by passing arguments to `node-pg-migrate`:
 | `reject-unauthorized`       |         | `undefined`                     | Sets ssl `rejectUnauthorized` parameter. Use for e.g. self-signed certificates on the server. [see](https://node-postgres.com/announcements#2020-02-25)                                                                                                                                 |
 | `tsconfig-paths`            |         | `false`                         | Enable [`jiti`](https://github.com/unjs/jiti) tsconfig paths resolution when loading TS/JS migration files. Pass `true` to auto-discover the nearest `tsconfig.json`, or a path to a specific `tsconfig.json` (e.g. `--tsconfig-paths ./tsconfig.json`)                                 |
 
+Pass each schema name as a separate argument, for example
+`--schema 'App "West"' 'tenant, "East"'`. The runner quotes each name in
+`search_path` and uses the first schema for the history table unless you set
+`--migrations-schema`. The `--decamelize` flag leaves the configured schema
+and history table names unchanged.
+
 For SSL connection to DB you can set `PGSSLMODE` environment variable to value
 from [list](https://www.postgresql.org/docs/current/static/libpq-connect.html#LIBPQ-CONNECT-SSLMODE) other
 than `disable`.
