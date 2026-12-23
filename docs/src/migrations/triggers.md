@@ -34,9 +34,9 @@
 
 ### Notes on replaceTrigger
 
-The `replaceTrigger` flag is intended to add "OR REPLACE" to the CREATE TRIGGER definition. This is intentionally different that the `replace` boolean flag as that adds "OR REPLACE" to a _**CREATE FUNCTION**_ definition.
+Set `replaceTrigger: true` to generate `CREATE OR REPLACE TRIGGER`. The separate `replace` flag controls `CREATE OR REPLACE FUNCTION` for an inline definition. 
 
-Using the automatic down migration with `replaceTrigger` will cause the trigger to be removed; it will not put the previous trigger back. You will need to create an explicit down migration if you wish to maintain the previous version.
+An inferred `down` drops the trigger. If you pass an inline `definition`, it also drops the function, even if it existed before `up`. A function referenced by name alone is preserved. To restore previous definitions, recreate them in an explicit`down`
 
 If you set `replaceTrigger` to true, you cannot also set `constraint` to true.
 
