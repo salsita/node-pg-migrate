@@ -204,9 +204,10 @@ describe.each(PG_VERSIONS)(
           language: 'plpgsql',
           replace: true,
           function: { schema: 'trigger_columns', name: 'prefix_events' },
+          functionParams: [${JSON.stringify(prefix)}],
         },
         \`BEGIN
-          NEW.event := '${prefix}: ' || NEW.event;
+          NEW.event := TG_ARGV[0] || ': ' || NEW.event;
           RETURN NEW;
         END;\``;
     }

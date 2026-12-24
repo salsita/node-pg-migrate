@@ -36,7 +36,7 @@
 
 Set `replaceTrigger: true` to generate `CREATE OR REPLACE TRIGGER`. The separate `replace` flag controls `CREATE OR REPLACE FUNCTION` for an inline definition.
 
-An inferred `down` drops the trigger. If you pass an inline `definition`, it also drops the function, even if it existed before `up`. A function referenced by name alone is preserved. To restore previous definitions, recreate them in an explicit`down`
+An inferred `down` drops the trigger. If you pass an inline `definition`, it also drops the function, even if it existed before `up`. A function referenced by name alone is preserved. To restore previous definitions, recreate them in an explicit `down`.
 
 If you set `replaceTrigger` to true, you cannot also set `constraint` to true.
 
