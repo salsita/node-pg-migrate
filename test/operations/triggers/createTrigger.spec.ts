@@ -10,6 +10,18 @@ import {
   options2,
 } from '../../presetMigrationOptions';
 
+const replaceFlags = [
+  { replace: true, replaceTrigger: true },
+  { replace: true, replaceTrigger: false },
+  { replace: true, replaceTrigger: undefined },
+  { replace: false, replaceTrigger: true },
+  { replace: false, replaceTrigger: false },
+  { replace: false, replaceTrigger: undefined },
+  { replace: undefined, replaceTrigger: true },
+  { replace: undefined, replaceTrigger: false },
+  { replace: undefined, replaceTrigger: undefined },
+];
+
 describe('operations', () => {
   describe('triggers', () => {
     describe('createTrigger', () => {
@@ -19,76 +31,96 @@ describe('operations', () => {
         expect(createTriggerFn).toBeTypeOf('function');
       });
 
-      it('should return sql statement', () => {
-        const statement = createTriggerFn(
-          'accounts',
-          'check_update',
-          {
-            language: 'plpgsql',
-            operation: 'UPDATE',
-            when: 'BEFORE',
-            function: 'check_account_update',
-          },
-          null
-        );
+      it.each([
+        { replaceTrigger: true, replaceTriggerStr: ' OR REPLACE' },
+        { replaceTrigger: false, replaceTriggerStr: '' },
+        { replaceTrigger: undefined, replaceTriggerStr: '' },
+      ])(
+        'should return sql statement',
+        ({ replaceTrigger, replaceTriggerStr }) => {
+          const statement = createTriggerFn(
+            'accounts',
+            'check_update',
+            {
+              language: 'plpgsql',
+              operation: 'UPDATE',
+              when: 'BEFORE',
+              function: 'check_account_update',
+              replaceTrigger: replaceTrigger,
+            },
+            null
+          );
 
-        expect(statement).toBeTypeOf('string');
-        expect(statement).toBe(
-          `CREATE TRIGGER "check_update" BEFORE UPDATE ON "accounts" FOR EACH STATEMENT EXECUTE PROCEDURE "check_account_update"();`
-        );
-      });
+          expect(statement).toBeTypeOf('string');
+          expect(statement).toBe(
+            `CREATE${replaceTriggerStr} TRIGGER "check_update" BEFORE UPDATE ON "accounts" FOR EACH STATEMENT EXECUTE PROCEDURE "check_account_update"();`
+          );
+        }
+      );
 
-      it('should return sql statement with triggerOptions', () => {
-        const statement = createTriggerFn(
-          'accounts',
-          'check_update',
-          {
-            language: 'plpgsql',
-            operation: ['UPDATE', 'INSERT'],
-            when: 'INSTEAD OF',
-            function: 'check_account_update',
-            replace: true,
-            ifExists: true,
-            constraint: false,
-          },
-          'a'
-        );
+      it.each(replaceFlags)(
+        `should return sql statement with triggerOptions (replace=$replace, replaceTrigger=$replaceTrigger)`,
+        ({ replace, replaceTrigger }) => {
+          const replaceFunctionStr = replace ? ' OR REPLACE' : '';
+          const replaceTriggerStr = replaceTrigger ? ' OR REPLACE' : '';
+          const statement = createTriggerFn(
+            'accounts',
+            'check_update',
+            {
+              language: 'plpgsql',
+              operation: ['UPDATE', 'INSERT'],
+              when: 'INSTEAD OF',
+              replaceTrigger,
+              function: 'check_account_update',
+              replace,
+              ifExists: true,
+              constraint: false,
+            },
+            'a'
+          );
 
-        expect(statement).toBeTypeOf('string');
-        expect(statement).toBe(
-          `CREATE OR REPLACE FUNCTION "check_account_update"() RETURNS trigger AS $pga$a$pga$ VOLATILE LANGUAGE plpgsql;
-CREATE TRIGGER "check_update" INSTEAD OF UPDATE OR INSERT ON "accounts" FOR EACH ROW EXECUTE PROCEDURE "check_account_update"();`
-        );
-      });
+          expect(statement).toBeTypeOf('string');
+          expect(statement).toBe(
+            `CREATE${replaceFunctionStr} FUNCTION "check_account_update"() RETURNS trigger AS $pga$a$pga$ VOLATILE LANGUAGE plpgsql;
+CREATE${replaceTriggerStr} TRIGGER "check_update" INSTEAD OF UPDATE OR INSERT ON "accounts" FOR EACH ROW EXECUTE PROCEDURE "check_account_update"();`
+          );
+        }
+      );
 
-      it('should format the statement across multiple lines when pretty is enabled', () => {
-        const statement = createTrigger(options1Pretty)(
-          'accounts',
-          'check_update',
-          {
-            language: 'plpgsql',
-            operation: ['UPDATE', 'INSERT'],
-            when: 'INSTEAD OF',
-            function: 'check_account_update',
-            replace: true,
-            ifExists: true,
-            constraint: false,
-          },
-          'a'
-        );
+      it.each(replaceFlags)(
+        'should format the statement across multiple lines when pretty is enabled (replace=$replace, replaceTrigger=$replaceTrigger)',
+        ({ replace, replaceTrigger }) => {
+          const replaceFunctionStr = replace ? ' OR REPLACE' : '';
+          const replaceTriggerStr = replaceTrigger ? ' OR REPLACE' : '';
+          const statement = createTrigger(options1Pretty)(
+            'accounts',
+            'check_update',
+            {
+              language: 'plpgsql',
+              operation: ['UPDATE', 'INSERT'],
+              when: 'INSTEAD OF',
+              replaceTrigger,
+              function: 'check_account_update',
+              replace,
+              ifExists: true,
+              constraint: false,
+            },
+            'a'
+          );
 
-        expect(statement).toBeTypeOf('string');
-        expect(statement)
-          .toBe(`CREATE OR REPLACE FUNCTION "check_account_update"()
+          expect(statement).toBeTypeOf('string');
+          expect(statement)
+            .toBe(`CREATE${replaceFunctionStr} FUNCTION "check_account_update"()
   RETURNS trigger
   AS $pga$a$pga$
   VOLATILE
   LANGUAGE plpgsql;
-CREATE TRIGGER "check_update"
+CREATE${replaceTriggerStr} TRIGGER "check_update"
   INSTEAD OF UPDATE OR INSERT ON "accounts"
   FOR EACH ROW
   EXECUTE PROCEDURE "check_account_update"();`);
-      });
+        }
+      );
 
       it('should return sql statement with schema', () => {
         const statement = createTriggerFn(
@@ -111,6 +143,26 @@ CREATE TRIGGER "check_update"
           `CREATE FUNCTION "check_update"() RETURNS trigger AS $pga$a$pga$ VOLATILE LANGUAGE plpgsql;
 CREATE CONSTRAINT TRIGGER "check_update" AFTER UPDATE ON "myschema"."accounts" NOT DEFERRABLE FOR EACH STATEMENT EXECUTE PROCEDURE "check_update"();`
         );
+      });
+
+      it('should throw if both replaceTrigger and constraint are true', () => {
+        expect(() =>
+          createTriggerFn(
+            {
+              name: 'accounts',
+              schema: 'myschema',
+            },
+            'check_update',
+            {
+              language: 'plpgsql',
+              operation: 'UPDATE',
+              when: 'BEFORE',
+              replaceTrigger: true,
+              constraint: true,
+            },
+            'a'
+          )
+        ).toThrow('Cannot set both "replaceTrigger" and "constraint" to true');
       });
 
       describe('updateOf', () => {
@@ -381,6 +433,7 @@ CREATE TRIGGER "check_update"
                 ...defaults,
                 language: 'plpgsql',
                 updateOf: 'name',
+                replaceTrigger: true,
               },
               null
             )
@@ -394,6 +447,8 @@ CREATE TRIGGER "check_update"
                 operation: 'UPDATE',
                 language: 'plpgsql',
                 updateOf: 'name',
+                replaceTrigger: true,
+                replace: true,
               },
               'BEGIN RETURN NEW; END;'
             )
@@ -417,6 +472,7 @@ CREATE TRIGGER "check_update"
               operation: 'UPDATE',
               when: 'BEFORE',
               function: 'check_account_update',
+              replaceTrigger: true,
             },
             null
           );
