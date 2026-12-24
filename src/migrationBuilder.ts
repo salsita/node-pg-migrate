@@ -875,10 +875,11 @@ export class MigrationBuilder {
       const method = (...args: Parameters<TOperation>) => {
         if (this._REVERSE_MODE) {
           if (typeof operation.reverse !== 'function') {
-            // operation.name is internal, e.g. `_drop` for every drop method
-            const name = Object.entries(this).find(
-              ([, value]) => value === method
-            )?.[0];
+            // operation.name is internal, e.g. `_drop` for every drop method,
+            // so it is only used if the method on `pgm` was replaced, e.g. spied
+            const name =
+              Object.entries(this).find(([, value]) => value === method)?.[0] ??
+              operation.name;
             throw new Error(
               `Impossible to automatically infer down migration for "pgm.${name}()"`
             );
