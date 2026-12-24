@@ -871,14 +871,17 @@ export class MigrationBuilder {
     // This function wraps each operation within a function that either calls
     // the operation or its reverse, and appends the result
     // (array of sql statements) to the steps array
-    const wrap =
-      <TOperation extends Operation>(operation: TOperation) =>
-      (...args: Parameters<TOperation>) => {
+    const wrap = <TOperation extends Operation>(operation: TOperation) => {
+      const method = (...args: Parameters<TOperation>) => {
         if (this._REVERSE_MODE) {
           if (typeof operation.reverse !== 'function') {
-            const name = `pgm.${operation.name}()`;
+            // operation.name is internal, e.g. `_drop` for every drop method,
+            // so it is only used if the method on `pgm` was replaced, e.g. spied
+            const name =
+              Object.entries(this).find(([, value]) => value === method)?.[0] ??
+              operation.name;
             throw new Error(
-              `Impossible to automatically infer down migration for "${name}"`
+              `Impossible to automatically infer down migration for "pgm.${name}()"`
             );
           }
 
@@ -887,6 +890,9 @@ export class MigrationBuilder {
           this._steps = this._steps.concat(operation(...args));
         }
       };
+
+      return method;
+    };
 
     const options: MigrationOptions = {
       typeShorthands,
