@@ -33,6 +33,8 @@ Pass these in the same `grant_roles_options` object as the regular options. They
 
 With `onlyAdminOption: true`, the inferred `down` removes the admin option but
 **keeps the role membership**, so it does not fully undo the grant.
+Use it together with `withAdminOption: true`. Without it, `up` grants the
+membership and the rollback removes nothing.
 
 ## Reverse Operation: `revokeRoles`
 
@@ -91,6 +93,8 @@ Pass these in the same `grant_options` object as the regular options. They apply
 
 With `onlyGrantOption: true`, the inferred `down` removes the grant option but
 **keeps the privileges**, so it does not fully undo the grant.
+Use it together with `withGrantOption: true`. Without it, `up` grants the
+privileges and the rollback removes nothing.
 
 Use `{ schema: 'app', name: 'foo' }` to select a schema-qualified table. The
 top-level `schema` option is used only with `tables: 'ALL'`; named selections
@@ -178,6 +182,8 @@ Pass these in the same `grant_options` object as the regular options. They apply
 
 With `onlyGrantOption: true`, the inferred `down` removes the grant option but
 **keeps the privileges**, so it does not fully undo the grant.
+Use it together with `withGrantOption: true`. Without it, `up` grants the
+privileges and the rollback removes nothing.
 
 ```ts
 pgm.grantOnSequences({
@@ -286,6 +292,8 @@ Pass these in the same `grant_options` object as the regular options. They apply
 
 With `onlyGrantOption: true`, the inferred `down` removes the grant option but
 **keeps the privileges**, so it does not fully undo the grant.
+Use it together with `withGrantOption: true`. Without it, `up` grants the
+privileges and the rollback removes nothing.
 
 ## Reverse Operation: `revokeOnSchemas`
 

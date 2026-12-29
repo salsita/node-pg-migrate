@@ -1,0 +1,166 @@
+import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pg from 'pg';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest';
+import { runner } from '../../src';
+import {
+  INTEGRATION_SETUP_TIMEOUT,
+  INTEGRATION_TIMEOUT,
+  PG_VERSIONS,
+  setupPostgresDatabase,
+} from './utils';
+
+const migrationName = '1000000000000_grant_option';
+
+const grantCases = [
+  {
+    method: 'grantOnTables',
+    grant: (withOption: boolean) =>
+      `pgm.grantOnTables({
+        tables: { schema: 'grant_option', name: 'selected' }, privileges: 'SELECT',
+        roles: 'grantee', withGrantOption: ${withOption}, onlyGrantOption: true
+      })`,
+    held: `has_table_privilege('grantee', 'grant_option.selected', 'SELECT')`,
+    option: `has_table_privilege('grantee', 'grant_option.selected', 'SELECT WITH GRANT OPTION')`,
+  },
+  {
+    method: 'grantOnSequences',
+    grant: (withOption: boolean) =>
+      `pgm.grantOnSequences({
+        sequences: { schema: 'grant_option', name: 'numbers' }, privileges: 'USAGE',
+        roles: 'grantee', withGrantOption: ${withOption}, onlyGrantOption: true
+      })`,
+    held: `has_sequence_privilege('grantee', 'grant_option.numbers', 'USAGE')`,
+    option: `has_sequence_privilege('grantee', 'grant_option.numbers', 'USAGE WITH GRANT OPTION')`,
+  },
+  {
+    method: 'grantOnSchemas',
+    grant: (withOption: boolean) =>
+      `pgm.grantOnSchemas({
+        schemas: 'granted', privileges: 'USAGE',
+        roles: 'grantee', withGrantOption: ${withOption}, onlyGrantOption: true
+      })`,
+    held: `has_schema_privilege('grantee', 'granted', 'USAGE')`,
+    option: `has_schema_privilege('grantee', 'granted', 'USAGE WITH GRANT OPTION')`,
+  },
+  {
+    method: 'grantRoles',
+    grant: (withOption: boolean) =>
+      `pgm.grantRoles('parent', 'grantee', {
+        withAdminOption: ${withOption}, onlyAdminOption: true
+      })`,
+    held: `pg_has_role('grantee', 'parent', 'MEMBER')`,
+    option: `pg_has_role('grantee', 'parent', 'MEMBER WITH ADMIN OPTION')`,
+  },
+];
+
+describe.each(PG_VERSIONS)(
+  'automatic reversal of only the grant or admin option (PG %s)',
+  { timeout: INTEGRATION_TIMEOUT },
+  (version) => {
+    let container: StartedPostgreSqlContainer;
+    let client: pg.Client;
+    let dir: string;
+
+    beforeAll(async () => {
+      container = await setupPostgresDatabase(
+        `postgres:${version}-alpine`,
+        'grant_option'
+      );
+      client = new pg.Client(container.getConnectionUri());
+      await client.connect();
+    }, INTEGRATION_SETUP_TIMEOUT);
+
+    afterAll(async () => {
+      try {
+        if (client) {
+          await client.end();
+        }
+      } finally {
+        if (container) {
+          await container.stop();
+        }
+      }
+    });
+
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), 'pgm-grant-option-'));
+      await client.query(`
+        CREATE ROLE grantee;
+        CREATE ROLE parent;
+        CREATE SCHEMA grant_option;
+        CREATE SCHEMA granted;
+        CREATE TABLE grant_option.selected (id integer);
+        CREATE SEQUENCE grant_option.numbers
+      `);
+    });
+
+    afterEach(async () => {
+      try {
+        if (client) {
+          await client.query(`
+            DROP SCHEMA IF EXISTS grant_option CASCADE;
+            DROP SCHEMA IF EXISTS granted CASCADE;
+            DROP ROLE IF EXISTS grantee;
+            DROP ROLE IF EXISTS parent
+          `);
+        }
+      } finally {
+        if (dir) {
+          await rm(dir, { recursive: true, force: true });
+        }
+      }
+    });
+
+    async function migrate(direction: 'up' | 'down') {
+      return runner({
+        databaseUrl: container.getConnectionUri(),
+        dir,
+        migrationsSchema: 'grant_option',
+        migrationsTable: 'pgmigrations',
+        count: 1,
+        direction,
+        log: () => {},
+      });
+    }
+
+    describe.each(grantCases)('$method', ({ grant, held, option }) => {
+      async function state() {
+        return (
+          await client.query<{ held: boolean; option: boolean }>(
+            `SELECT ${held} AS held, ${option} AS option`
+          )
+        ).rows[0];
+      }
+
+      it.each([
+        { name: 'removes only the option', withOption: true },
+        {
+          name: 'removes nothing when the option was not granted',
+          withOption: false,
+        },
+      ])('$name', async ({ withOption }) => {
+        await writeFile(
+          join(dir, `${migrationName}.mjs`),
+          `export function up(pgm) { ${grant(withOption)}; }`
+        );
+
+        await migrate('up');
+        expect(await state()).toEqual({ held: true, option: withOption });
+
+        await migrate('down');
+        expect(await state()).toEqual({ held: true, option: false });
+      });
+    });
+  }
+);
