@@ -123,6 +123,9 @@ options and has its own help output, e.g. `node-pg-migrate up --help` or
 `node-pg-migrate create --help`. Options must be passed _after_ the command
 (for example `node-pg-migrate up 2 -m migrations`).
 
+With `--force-exit`, the CLI waits for the command to finish before exiting.
+A failed migration or file creation still exits with code 1.
+
 You can print the installed version with `node-pg-migrate --version` (alias `-i`).
 
 | Command                                   |                                                       Description                                                       |

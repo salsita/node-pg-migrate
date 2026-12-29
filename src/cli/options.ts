@@ -116,11 +116,12 @@ function addConfigOptions(command: Command): Command {
           'Path to the .env file that should be used for configuration'
         )
       )
-      // Note: `--force-exit` is intentionally a no-op-ish flag that forces the
-      // process to exit right after dispatching the action (see the command
-      // handlers). It was read but never declared by the previous parser.
+      // Apply this only after the async command has produced its exit code.
       .addOption(
-        new Option(`--${forceExitArg}`, 'Forcibly exit migration process')
+        new Option(
+          `--${forceExitArg}`,
+          'Force the process to exit after the command finishes'
+        )
       )
   );
 }

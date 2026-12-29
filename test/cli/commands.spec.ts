@@ -1,8 +1,10 @@
+import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MigrationStatus } from '../../src';
-import { runMigration, runStatus } from '../../src/cli/commands';
+import { runCreate, runMigration, runStatus } from '../../src/cli/commands';
 
-const { runnerMock, statusMock } = vi.hoisted(() => ({
+const { createMock, runnerMock, statusMock } = vi.hoisted(() => ({
+  createMock: vi.fn(() => Promise.resolve('001_example.js')),
   runnerMock: vi.fn(() => Promise.resolve([])),
   statusMock: vi.fn(() => Promise.resolve<MigrationStatus[]>([])),
 }));
@@ -10,7 +12,7 @@ const { runnerMock, statusMock } = vi.hoisted(() => ({
 // The CLI loads the library by its package name: stand in for the runner it drives.
 vi.mock('node-pg-migrate', () => ({
   jiti: { import: vi.fn() },
-  Migration: {},
+  Migration: { create: createMock },
   runner: runnerMock,
   getMigrationStatus: statusMock,
 }));
@@ -185,6 +187,83 @@ describe('cli', () => {
         runStatus({ databaseUrlVar: 'DATABASE_URL' })
       ).rejects.toThrow('permission denied');
       expect(console.log).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('--force-exit', () => {
+    const stubExit = () =>
+      vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+
+    beforeEach(() => {
+      vi.stubEnv('DATABASE_URL', 'postgres://localhost:5432/db');
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      createMock.mockReset();
+      runnerMock.mockReset();
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    it.each(['up', 'down', 'redo'] as const)(
+      'waits for %s before exiting',
+      async (action) => {
+        const exit = stubExit();
+        let finish!: () => void;
+        runnerMock.mockImplementationOnce(
+          () =>
+            new Promise<never[]>((resolve) => {
+              finish = () => {
+                resolve([]);
+              };
+            })
+        );
+        const pending = runMigration(action, [], {
+          databaseUrlVar: 'DATABASE_URL',
+          forceExit: true,
+        });
+
+        await vi.waitFor(() => {
+          expect(runnerMock).toHaveBeenCalledOnce();
+        });
+        expect(exit).not.toHaveBeenCalled();
+        finish();
+        await pending;
+        expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+      }
+    );
+
+    it('reports a failed migration without exiting successfully first', async () => {
+      const exit = stubExit();
+      const error = new Error('connection failed');
+      runnerMock.mockRejectedValueOnce(error);
+      await runMigration('up', [], {
+        databaseUrlVar: 'DATABASE_URL',
+        forceExit: true,
+      });
+      expect(console.error).toHaveBeenCalledWith(error);
+      expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    });
+
+    it('prints the created file before exiting', async () => {
+      const exit = stubExit();
+      await runCreate(['example'], { forceExit: true }, new Command());
+      expect(console.log).toHaveBeenCalledWith(
+        'Created migration -- 001_example.js'
+      );
+      expect(console.log).toHaveBeenCalledBefore(exit);
+      expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+    });
+
+    it('reports a failed create without exiting successfully first', async () => {
+      const exit = stubExit();
+      const error = new Error('write failed');
+      createMock.mockRejectedValueOnce(error);
+      await runCreate(['example'], { forceExit: true }, new Command());
+      expect(console.error).toHaveBeenCalledWith(error);
+      expect(exit).toHaveBeenCalledExactlyOnceWith(1);
     });
   });
 

@@ -14,18 +14,11 @@ import type { ResolvedConfig } from './config';
 import { resolveConfig } from './config';
 import type { CliOptions } from './options';
 
-/**
- * Forcibly exit the process right after dispatching the action when
- * `--force-exit` was passed. This mirrors the previous behavior where the check
- * ran synchronously after kicking off the (async) migration work.
- */
-function handleForceExit(options: CliOptions, exitCode = 0): void {
-  if (options.forceExit) {
-    if (!options.json) {
-      console.log('Forcing exit');
-    }
-    process.exit(exitCode);
+function exitAfterCommand(options: CliOptions, exitCode: number): never {
+  if (options.forceExit && !options.json) {
+    console.log('Forcing exit');
   }
+  process.exit(exitCode);
 }
 
 /**
@@ -48,27 +41,27 @@ export async function runCreate(
     command.help({ error: true });
   }
 
-  Migration.create(newMigrationName, config.migrationsDir, {
-    filenameFormat: config.migrationsFilenameFormat,
-    ...(config.templateFileName
-      ? { templateFileName: config.templateFileName }
-      : {
-          language: config.migrationsFileLanguage,
-          ignorePattern: config.ignorePattern,
-        }),
-  })
-    // The parameter is annotated explicitly so this still type-checks when a
-    // clean was made and the built types are not present in the first run.
-    .then((migrationPath: string) => {
-      console.log(format('Created migration -- %s', migrationPath));
-      process.exit(0);
-    })
-    .catch((error: unknown) => {
-      console.error(error);
-      process.exit(1);
-    });
+  try {
+    const migrationPath = await Migration.create(
+      newMigrationName,
+      config.migrationsDir,
+      {
+        filenameFormat: config.migrationsFilenameFormat,
+        ...(config.templateFileName
+          ? { templateFileName: config.templateFileName }
+          : {
+              language: config.migrationsFileLanguage,
+              ignorePattern: config.ignorePattern,
+            }),
+      }
+    );
+    console.log(format('Created migration -- %s', migrationPath));
+  } catch (error) {
+    console.error(error);
+    return process.exit(1);
+  }
 
-  handleForceExit(options);
+  exitAfterCommand(options, 0);
 }
 
 function getDatabaseUrl(
@@ -188,22 +181,17 @@ export async function runMigration(
     };
   };
 
-  const promise = migrationRunner(buildOptions(action));
-  promise
-    .then(() => {
-      console.log(
-        dryRun
-          ? 'Dry run complete! Nothing was applied.'
-          : 'Migrations complete!'
-      );
-      process.exit(0);
-    })
-    .catch((error: unknown) => {
-      console.error(error);
-      process.exit(1);
-    });
+  try {
+    await migrationRunner(buildOptions(action));
+  } catch (error) {
+    console.error(error);
+    return process.exit(1);
+  }
 
-  handleForceExit(options);
+  console.log(
+    dryRun ? 'Dry run complete! Nothing was applied.' : 'Migrations complete!'
+  );
+  exitAfterCommand(options, 0);
 }
 
 /** Handler for the read-only `status` action. */
@@ -255,5 +243,7 @@ export async function runStatus(options: CliOptions): Promise<void> {
       ? 2
       : 0;
   process.exitCode = exitCode;
-  handleForceExit(options, exitCode);
+  if (options.forceExit) {
+    exitAfterCommand(options, exitCode);
+  }
 }
