@@ -8,7 +8,7 @@ sequence.
 | Option      | Type                          | Description                                                                 |
 | ----------- | ----------------------------- | --------------------------------------------------------------------------- |
 | `type`      | `string`                      | type of the sequence                                                        |
-| `increment` | `number`                      | sets first value of sequence                                                |
+| `increment` | `number`                      | sets the step between sequence values                                       |
 | `minvalue`  | `number` or `null` or `false` | sets minimum value of sequence or `NO MINVALUE` (if value is false or null) |
 | `maxvalue`  | `number` or `null` or `false` | sets maximum value of sequence or `NO MAXVALUE` (if value is false or null) |
 | `start`     | `number`                      | sets first value of sequence                                                |
@@ -37,6 +37,16 @@ sequence.
 | `temporary`      | `boolean` | adds `TEMPORARY` clause                           |
 | `ifNotExists`    | `boolean` | adds `IF NOT EXISTS` clause                       |
 | sequence options | `object`  | see [sequence options section](#sequence-options) |
+
+### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createSequence` is reversed automatically.
+
+| Option     | Type      | Description                                                   |
+| ---------- | --------- | ------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the sequence no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                  |
 
 ### Reverse Operation: `dropSequence`
 

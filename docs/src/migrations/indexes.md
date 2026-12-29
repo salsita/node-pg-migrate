@@ -63,6 +63,16 @@ When using `concurrently: true`, call [`pgm.noTransaction()`](/migrations/misc#o
 in the migration. Regular index creation supports transactions, including when
 storage parameters are specified.
 
+#### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createIndex` is reversed automatically.
+
+| Option     | Type      | Description                                                |
+| ---------- | --------- | ---------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the index no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`               |
+
 ### Examples
 
 ::: code-group
@@ -149,12 +159,13 @@ pgm.createIndex('events', 'created_at', {
 
 #### Options
 
-| Option         | Type      | Description                  |
-| -------------- | --------- | ---------------------------- |
-| `name`         | `string`  | name of the index to drop    |
-| `concurrently` | `boolean` | drop this index concurrently |
-| `ifExists`     | `boolean` | default false                |
-| `cascade`      | `boolean` | default false                |
+| Option         | Type      | Description                                                                           |
+| -------------- | --------- | ------------------------------------------------------------------------------------- |
+| `name`         | `string`  | name of the index to drop                                                             |
+| `unique`       | `boolean` | used only to infer the name: set it to drop a `unique` index created without a `name` |
+| `concurrently` | `boolean` | drop this index concurrently                                                          |
+| `ifExists`     | `boolean` | default false                                                                         |
+| `cascade`      | `boolean` | default false                                                                         |
 
 ## Operation: `renameIndex`
 

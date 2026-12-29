@@ -37,9 +37,18 @@
   `assignment` is used the cast will only be done implicitly in
   assignments.
 
+#### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createCast` is reversed automatically.
+
+| Option     | Type      | Description                                               |
+| ---------- | --------- | --------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the cast no longer exists; default `false` |
+
 ## Reverse Operation: `dropCast`
 
-#### `pgm.dropCast( source_type, target_type )`
+#### `pgm.dropCast( source_type, target_type, options )`
 
 > [!IMPORTANT]
 > Drop a cast - [postgres docs](https://www.postgresql.org/docs/current/sql-dropcast.html)

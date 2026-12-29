@@ -43,6 +43,16 @@ value during SQL generation, before SQL for that operation is queued. Finite
 numbers, including negatives, zero, and decimals, are rendered unchanged;
 PostgreSQL still validates parameter-specific ranges and supported values.
 
+### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createMaterializedView` is reversed automatically.
+
+| Option     | Type      | Description                                                            |
+| ---------- | --------- | ---------------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the materialized view no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                           |
+
 ## Reverse Operation: `dropMaterializedView`
 
 #### `pgm.dropMaterializedView( viewName, options )`
@@ -82,11 +92,11 @@ PostgreSQL still validates parameter-specific ranges and supported values.
 
 ### Options
 
-| Option              | Type     | Description                                                                                                                                                                |
-| ------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cluster`           | `string` | optional index name for clustering                                                                                                                                         |
-| `extension`         | `string` | optional name of extension view is dependent on                                                                                                                            |
-| `storageParameters` | `object` | optional key value (`null` to reset) pairs of [Storage Parameters](https://www.postgresql.org/docs/current/static/sql-createtable.html#SQL-CREATETABLE-STORAGE-PARAMETERS) |
+| Option              | Type                        | Description                                                                                                                                                                |
+| ------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cluster`           | `string`, `null` or `false` | index name to cluster on; `null` or `false` removes clustering                                                                                                             |
+| `extension`         | `string`                    | optional name of extension view is dependent on                                                                                                                            |
+| `storageParameters` | `object`                    | optional key value (`null` to reset) pairs of [Storage Parameters](https://www.postgresql.org/docs/current/static/sql-createtable.html#SQL-CREATETABLE-STORAGE-PARAMETERS) |
 
 `storageParameters` uses the same name escaping and finite-number validation as
 `createMaterializedView`.

@@ -26,7 +26,7 @@ and the value is another object that defines the options for the column.
 | `deferred`                    | `boolean`                      | Flag for initially deferred deferrable column constraint                                          |
 | `comment`                     | `string`                       | Adds comment on column                                                                            |
 | `expressionGenerated`         | `string`                       | Expression to compute column value                                                                |
-| `sequenceGenerated`           | `object`                       | Creates identity column see [sequence options section](sequences.md#sequence-options)             |
+| `sequenceGenerated`           | `object`                       | Creates identity column. See [sequence options section](sequences.md#sequence-options)            |
 | `precedence`                  | `string`                       | `ALWAYS` or `BY DEFAULT`                                                                          |
 
 To reference a unique column other than the primary key, specify its name:
@@ -202,6 +202,16 @@ pgm.addColumns('myTable', { id: { type: 'serial', primaryKey: true } });
 | ------------- | --------- | ------------------------------------- |
 | `ifNotExists` | `boolean` | Adds column only if it does not exist |
 
+##### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`addColumns` is reversed automatically.
+
+| Option     | Type      | Description                                                 |
+| ---------- | --------- | ----------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the column no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                |
+
 ### Reverse Operation: `dropColumns`
 
 #### `pgm.dropColumns( tablename, columns, options )`
@@ -261,16 +271,17 @@ pgm.addColumns('myTable', { id: { type: 'serial', primaryKey: true } });
 
 ##### Column Options
 
-| Option              | Type                      | Description                                                                                    |
-| ------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
-| `default`           | [Value](#default-values)  | Sets the default. `null` drops it, omitting it keeps it. See [Default values](#default-values) |
-| `type`              | `string`                  | New datatype                                                                                   |
-| `notNull`           | `boolean`                 | Sets NOT NULL if true; drops it if false                                                       |
-| `allowNull`         | `boolean`                 | Drops NOT NULL if true; false is ignored and warns unless `notNull: true`                      |
-| `using`             | `string`                  | Adds USING clause to change values in column                                                   |
-| `collation`         | `string`                  | Adds COLLATE clause to change values in column                                                 |
-| `comment`           | `string`                  | Adds comment on column                                                                         |
-| `sequenceGenerated` | `object or null or false` | Sets or drops identity column                                                                  |
+| Option                | Type                      | Description                                                                                    |
+| --------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `default`             | [Value](#default-values)  | Sets the default. `null` drops it, omitting it keeps it. See [Default values](#default-values) |
+| `type`                | `string`                  | New datatype                                                                                   |
+| `notNull`             | `boolean`                 | Sets NOT NULL if true; drops it if false                                                       |
+| `allowNull`           | `boolean`                 | Drops NOT NULL if true; false is ignored and warns unless `notNull: true`                      |
+| `using`               | `string`                  | Adds USING clause to change values in column                                                   |
+| `collation`           | `string`                  | Adds COLLATE clause to change values in column                                                 |
+| `comment`             | `string`                  | Adds comment on column                                                                         |
+| `sequenceGenerated`   | `object or null or false` | Sets or drops identity column                                                                  |
+| `expressionGenerated` | `string or null`          | A string sets the generation expression (PostgreSQL 17+); `null` drops it                      |
 
 Use `notNull: true` to disallow null values, and `notNull: false` or
 `allowNull: true` to allow them. Omitting both options leaves nullability unchanged.

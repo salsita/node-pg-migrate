@@ -28,6 +28,16 @@
 | `hashes`     | `boolean`                 | adds `HASHES` clause                   |
 | `merges`     | `boolean`                 | adds `MERGES` clause                   |
 
+### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createOperator` is reversed automatically.
+
+| Option     | Type      | Description                                                   |
+| ---------- | --------- | ------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the operator no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                  |
+
 ## Reverse Operation: `dropOperator`
 
 #### `pgm.dropOperator( operator_name, drop_options )`
@@ -76,6 +86,16 @@
 | --------- | --------- | ------------------------------------------- |
 | `default` | `boolean` | adds `DEFAULT` clause                       |
 | `family`  | `string`  | name of operator family to add the class to |
+
+### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createOperatorClass` is reversed automatically.
+
+| Option     | Type      | Description                                                         |
+| ---------- | --------- | ------------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the operator class no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                        |
 
 ## Reverse Operation: `dropOperatorClass`
 
@@ -145,7 +165,7 @@ Provide the corresponding SQL in your down migration to reverse that move.
 
 ## Operation: `alterOperatorClass`
 
-#### `pgm.createOperatorFamily( operator_family_name, index_method )`
+#### `pgm.createOperatorFamily( operator_family_name, index_method, options )`
 
 > [!IMPORTANT]
 > Create a new operator family - [postgres docs](https://www.postgresql.org/docs/current/static/sql-createopfamily.html)
@@ -156,6 +176,16 @@ Provide the corresponding SQL in your down migration to reverse that move.
 | ---------------------- | ------------------------- | ------------------------------------------- |
 | `operator_family_name` | [Name](/migrations/#type) | name of the new operator family             |
 | `index_method`         | `string`                  | name of the index method of operator family |
+
+#### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createOperatorFamily` is reversed automatically.
+
+| Option     | Type      | Description                                                          |
+| ---------- | --------- | -------------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the operator family no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                         |
 
 ## Reverse Operation: `dropOperatorFamily`
 

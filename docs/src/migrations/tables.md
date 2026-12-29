@@ -35,6 +35,16 @@
 | `including` | `string` or `array[string]` | 'COMMENTS', 'CONSTRAINTS', 'DEFAULTS', 'IDENTITY', 'INDEXES', 'STATISTICS', 'STORAGE', 'ALL' |
 | `excluding` | `string` or `array[string]` | 'COMMENTS', 'CONSTRAINTS', 'DEFAULTS', 'IDENTITY', 'INDEXES', 'STATISTICS', 'STORAGE', 'ALL' |
 
+#### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createTable` is reversed automatically.
+
+| Option     | Type      | Description                                                |
+| ---------- | --------- | ---------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the table no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`               |
+
 ### Declarative partitioning
 
 `createTable` with `partition` creates the parent table. Use
@@ -102,12 +112,34 @@ table references its parent.
 > automatic reversal with both `ifExists: true` and `cascade: true`. Use the
 > default detach-before-drop reversal to preserve these foreign keys.
 
-| Name        | Type                      | Description                                                                                                                                             |
-| ----------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tablename` | [Name](/migrations/#type) | name of the new partition                                                                                                                               |
-| `parent`    | [Name](/migrations/#type) | existing partitioned parent table                                                                                                                       |
-| `bound`     | `object`                  | partition bounds, described below                                                                                                                       |
-| `options`   | `object`                  | optional `ifNotExists`, `temporary`, `unlogged`, `comment`, and `partition`, as for `createTable`; `ifExists` and `cascade` apply to automatic reversal |
+### Arguments
+
+| Name        | Type                      | Description                       |
+| ----------- | ------------------------- | --------------------------------- |
+| `tablename` | [Name](/migrations/#type) | name of the new partition         |
+| `parent`    | [Name](/migrations/#type) | existing partitioned parent table |
+| `bound`     | `object`                  | partition bounds, described below |
+| `options`   | `object`                  | Check below for available options |
+
+### Options
+
+| Option        | Type      | Description                                                                                                   |
+| ------------- | --------- | ------------------------------------------------------------------------------------------------------------- |
+| `temporary`   | `boolean` | default `false`                                                                                               |
+| `ifNotExists` | `boolean` | default `false`                                                                                               |
+| `comment`     | `string`  | adds comment on table                                                                                         |
+| `unlogged`    | `boolean` | default `false`                                                                                               |
+| `partition`   | `object`  | partition key: `strategy` (`RANGE`, `LIST`, or `HASH`) and `columns` (a column name or array of column names) |
+
+### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createPartition` is reversed automatically.
+
+| Option     | Type      | Description                                                    |
+| ---------- | --------- | -------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the partition no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                   |
 
 ### Partition bounds
 

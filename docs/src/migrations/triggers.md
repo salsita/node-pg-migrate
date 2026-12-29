@@ -2,7 +2,7 @@
 
 ## Operation: `createTrigger`
 
-#### `pgm.createTrigger( table_name, trigger_name, trigger_options )`
+#### `pgm.createTrigger( table_name, trigger_name, trigger_options, definition )`
 
 > [!IMPORTANT]
 > Create a new trigger - [postgres docs](https://www.postgresql.org/docs/current/static/sql-createtrigger.html)
@@ -30,6 +30,24 @@
 | `condition`      | `string`                  | Condition to met to execute trigger                       |
 | `deferrable`     | `boolean`                 | Flag for deferrable constraint trigger                    |
 | `deferred`       | `boolean`                 | Flag for initially deferred deferrable constraint trigger |
+
+When `definition` is given, a function returning `trigger` is created first. It
+is named by `function`, or `trigger_name` if `function` is omitted.
+`trigger_options` then also accepts the
+[`createFunction` options](functions.md#function-options): `language` is
+required, and `returns` is always `trigger`.
+
+#### Automatic rollback only
+
+Pass these in the same `trigger_options` object as the regular options. They apply only when
+`createTrigger` is reversed automatically.
+
+| Option     | Type      | Description                                                  |
+| ---------- | --------- | ------------------------------------------------------------ |
+| `ifExists` | `boolean` | do not fail if the trigger no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                 |
+
+With `definition`, both options also apply to dropping the function.
 
 ### Column-specific UPDATE triggers
 

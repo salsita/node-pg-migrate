@@ -46,6 +46,16 @@ pgm.createView(
 );
 ```
 
+### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createView` is reversed automatically.
+
+| Option     | Type      | Description                                               |
+| ---------- | --------- | --------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the view no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`              |
+
 ## Reverse Operation: `dropView`
 
 #### `pgm.dropView( viewName, options )`
