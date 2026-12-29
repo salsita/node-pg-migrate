@@ -99,7 +99,7 @@ export interface RunnerOptionConfig {
   /**
    * Regex pattern for file names to ignore (ignores files starting with `.` by default).
    * Alternatively, provide a [glob](https://www.npmjs.com/package/glob) pattern or
-   * an array of glob patterns and set `isGlob = true`
+   * an array of glob patterns and set `useGlob = true`
    *
    * Note: enabling glob will read both, `dir` _and_ `ignorePattern` as glob patterns
    */
