@@ -7,20 +7,25 @@ export type Literal = (v: Name) => string;
 export function createTransformer(
   literal: Literal
 ): (statement: string, mapping?: { [key: string]: Name | Value }) => string {
-  return (statement, mapping = {}) =>
-    statement.replaceAll(/{([^{}]+)}/g, (placeholder, param: string) => {
-      if (!Object.hasOwn(mapping, param)) {
-        return placeholder;
-      }
+  return (statement, mapping = {}) => {
+    const replacements = new Map(
+      Object.keys(mapping).map((param) => {
+        const val = mapping[param];
 
-      const val = mapping[param];
+        const replacement =
+          val === undefined
+            ? ''
+            : typeof val === 'string' || isNameObject(val)
+              ? literal(val)
+              : String(escapeValue(val));
 
-      if (val === undefined) {
-        return '';
-      }
+        return [param, replacement];
+      })
+    );
 
-      return typeof val === 'string' || isNameObject(val)
-        ? literal(val)
-        : String(escapeValue(val));
-    });
+    return statement.replaceAll(
+      /{([^{}]+)}/g,
+      (placeholder, param: string) => replacements.get(param) ?? placeholder
+    );
+  };
 }

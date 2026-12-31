@@ -159,5 +159,43 @@ describe('utils', () => {
 
       expect(actual).toBe('SELECT "a", "a", {unknown}, {toString};');
     });
+
+    it('should read each value once for repeated placeholders', () => {
+      const t = createTransformer(
+        createSchemalize({
+          shouldDecamelize: false,
+          shouldQuote: true,
+        })
+      );
+
+      let n = 0;
+      const actual = t(
+        'INSERT INTO pairs (id, parent_id) VALUES ({id}, {id});',
+        {
+          get id() {
+            return ++n;
+          },
+        }
+      );
+
+      expect(actual).toBe('INSERT INTO pairs (id, parent_id) VALUES (1, 1);');
+      expect(n).toBe(1);
+    });
+
+    it('should not expand placeholders inside PgLiteral values', () => {
+      const t = createTransformer(
+        createSchemalize({
+          shouldDecamelize: false,
+          shouldQuote: true,
+        })
+      );
+
+      const actual = t('SELECT {expr} FROM t;', {
+        expr: new PgLiteral('COALESCE({col}, 0)'),
+        col: 'amount',
+      });
+
+      expect(actual).toBe('SELECT COALESCE({col}, 0) FROM t;');
+    });
   });
 });
