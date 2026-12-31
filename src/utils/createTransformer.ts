@@ -4,7 +4,7 @@ import { escapeValue } from './escapeValue';
 
 export type Literal = (v: Name) => string;
 
-function createTransformer(
+export function createTransformer(
   literal: Literal
 ): (statement: string, mapping?: { [key: string]: Name | Value }) => string {
   return (statement, mapping = {}) =>
