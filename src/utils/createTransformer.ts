@@ -4,13 +4,7 @@ import { escapeValue } from './escapeValue';
 
 export type Literal = (v: Name) => string;
 
-/**
- * Replaces `{key}` placeholders in a statement with the escaped values of a mapping.
- *
- * All placeholders are replaced in a single pass, so a placeholder that appears
- * inside a substituted value is kept as plain text and never expanded.
- */
-export function createTransformer(
+function createTransformer(
   literal: Literal
 ): (statement: string, mapping?: { [key: string]: Name | Value }) => string {
   return (statement, mapping = {}) =>
