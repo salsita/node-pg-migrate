@@ -97,5 +97,67 @@ describe('utils', () => {
         'ALTER DOMAIN "quote_unit_type" ADD CONSTRAINT "quote_unit_type_values" CHECK (VALUE = ANY(ARRAY[$pga$cents/lb$pga$,$pga$$/tonne$pga$]))'
       );
     });
+
+    it('should not expand placeholders inside string values', () => {
+      const t = createTransformer(
+        createSchemalize({
+          shouldDecamelize: false,
+          shouldQuote: true,
+        })
+      );
+
+      const actual = t('CREATE SCHEMA {schema}; CREATE ROLE {role};', {
+        schema: 'a{role}',
+        role: 'b',
+      });
+
+      expect(actual).toBe('CREATE SCHEMA "a{role}"; CREATE ROLE "b";');
+    });
+
+    it('should not expand placeholders inside array values', () => {
+      const t = createTransformer(
+        createSchemalize({
+          shouldDecamelize: false,
+          shouldQuote: true,
+        })
+      );
+
+      const actual = t('SELECT {values}, {name};', {
+        values: ['{name}'],
+        name: 'b',
+      });
+
+      expect(actual).toBe('SELECT ARRAY[$pga${name}$pga$], "b";');
+    });
+
+    it('should not depend on the order of the mapping keys', () => {
+      const t = createTransformer(
+        createSchemalize({
+          shouldDecamelize: false,
+          shouldQuote: true,
+        })
+      );
+
+      const statement = 'CREATE SCHEMA {schema}; CREATE ROLE {role};';
+
+      expect(t(statement, { schema: 'a{role}', role: 'b{schema}' })).toBe(
+        t(statement, { role: 'b{schema}', schema: 'a{role}' })
+      );
+    });
+
+    it('should replace every occurrence and keep unknown placeholders', () => {
+      const t = createTransformer(
+        createSchemalize({
+          shouldDecamelize: false,
+          shouldQuote: true,
+        })
+      );
+
+      const actual = t('SELECT {name}, {name}, {unknown}, {toString};', {
+        name: 'a',
+      });
+
+      expect(actual).toBe('SELECT "a", "a", {unknown}, {toString};');
+    });
   });
 });
