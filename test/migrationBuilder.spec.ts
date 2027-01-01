@@ -80,6 +80,45 @@ describe('migrationBuilder', () => {
   });
 
   it.each([
+    'sql',
+    'dropTable',
+    'alterColumn',
+    'removeFromOperatorFamily',
+  ] as const)('names pgm.%s when it has no reverse operation', (name) => {
+    const pgm = new MigrationBuilder(
+      { query: vi.fn(), select: vi.fn() },
+      undefined,
+      false,
+      console
+    );
+    pgm.enableReverseMode();
+    const method = pgm[name] as () => void;
+
+    expect(() => {
+      method();
+    }).toThrow(
+      `Impossible to automatically infer down migration for "pgm.${name}()"`
+    );
+  });
+
+  it('falls back to the operation name when the method is wrapped', () => {
+    const pgm = new MigrationBuilder(
+      { query: vi.fn(), select: vi.fn() },
+      undefined,
+      false,
+      console
+    );
+    pgm.enableReverseMode();
+    vi.spyOn(pgm, 'insert');
+
+    expect(() => {
+      pgm.insert('foo', [{ id: 1 }]);
+    }).toThrow(
+      'Impossible to automatically infer down migration for "pgm.insert()"'
+    );
+  });
+
+  it.each([
     ['grantOnTables', 'GRANT SELECT ON "foo" TO "reader";\n'],
     ['revokeOnTables', 'REVOKE SELECT ON "foo" FROM "reader";\n'],
   ] as const)(
