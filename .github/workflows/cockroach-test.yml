@@ -66,6 +66,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://root@localhost:26257/integration_test
 
+      - name: Migration Status Test
+        run: pnpm run test:integration --run test/integration/cockroach-status-it.spec.ts
+        env:
+          COCKROACH_URL: postgresql://root@localhost:26257/integration_test
+
       - name: Integration Test
         run: pnpm run migrate up -m test/cockroach --no-lock && pnpm run migrate down 0 -m test/cockroach --no-lock
         env:
