@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import type { MigrationAction } from './migration';
-import type { ColumnDefinitions } from './operations/tables';
+import type {
+  ColumnDefinitions,
+  ColumnDefinitionsInput,
+} from './operations/tables';
 
 function createMigrationCommentRegex(direction: 'up' | 'down'): RegExp {
   return new RegExp(
@@ -157,12 +160,14 @@ export function createSqlMigrationAction(
   };
 }
 
-export interface MigrationBuilderActions {
+export interface MigrationBuilderActions<
+  TShorthands extends ColumnDefinitionsInput = ColumnDefinitions,
+> {
   up?: MigrationAction | false;
 
   down?: MigrationAction | false;
 
-  shorthands?: ColumnDefinitions;
+  shorthands?: TShorthands;
 }
 
 export function getActions(content: string): MigrationBuilderActions {

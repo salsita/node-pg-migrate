@@ -17,16 +17,37 @@
 
 ### Options
 
-| Option        | Type                                  | Description                                                                                                                   |
-| ------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `temporary`   | `boolean`                             | default `false`                                                                                                               |
-| `ifNotExists` | `boolean`                             | default `false`                                                                                                               |
-| `inherits`    | [Name](/migrations/#type)             | table(s) to inherit from                                                                                                      |
-| `constraints` | `object`                              | table constraints see `expression` of [add constraint](constraints.md#pgmaddconstraint-tablename-constraint_name-expression-) |
-| `like`        | [Name](/migrations/#type) or `object` | table(s) to inherit from or object with `table` and `options` keys                                                            |
-| `comment`     | `string`                              | adds comment on table                                                                                                         |
-| `unlogged`    | `boolean`                             | default `false`                                                                                                               |
-| `partition`   | `object`                              | partition key: `strategy` (`RANGE`, `LIST`, or `HASH`) and `columns` (a column name or array of column names)                 |
+| Option        | Type                                  | Description                                                                                                   |
+| ------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `temporary`   | `boolean`                             | default `false`                                                                                               |
+| `ifNotExists` | `boolean`                             | default `false`                                                                                               |
+| `inherits`    | [Name](/migrations/#type)             | table(s) to inherit from                                                                                      |
+| `constraints` | `TableConstraint[]` or legacy object  | [Constraints](constraints.md#structured-constraints) to create on the table                                   |
+| `like`        | [Name](/migrations/#type) or `object` | table(s) to inherit from or object with `table` and `options` keys                                            |
+| `comment`     | `string`                              | adds comment on table                                                                                         |
+| `unlogged`    | `boolean`                             | default `false`                                                                                               |
+| `partition`   | `object`                              | partition key: `strategy` (`RANGE`, `LIST`, or `HASH`) and `columns` (a column name or array of column names) |
+
+Use table constraints for composite keys and checks involving multiple columns:
+
+```js
+pgm.createTable(
+  'stock',
+  { shop: 'integer', sku: 'text', quantity: 'integer' },
+  {
+    constraints: [
+      {
+        primaryKey: ['shop', 'sku'],
+        comment: 'One row per product in each shop',
+      },
+      { check: 'quantity >= 0', name: 'stock_nonnegative' },
+    ],
+  }
+);
+```
+
+Multiple legacy column flags `primaryKey: true` in `createTable` still describe a
+single composite key. An independent structured primary key would conflict with it.
 
 #### like options
 

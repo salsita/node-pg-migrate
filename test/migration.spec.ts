@@ -359,7 +359,7 @@ describe('migration', () => {
       });
 
       expect(Array.isArray(filePaths)).toBeTruthy();
-      expect(filePaths.length).toMatchInlineSnapshot(`113`);
+      expect(filePaths.length).toMatchInlineSnapshot(`114`);
       expect(filePaths).toContainEqual(expect.stringContaining('nested'));
 
       for (const filePath of filePaths) {
@@ -379,7 +379,7 @@ describe('migration', () => {
       });
 
       expect(Array.isArray(filePaths)).toBeTruthy();
-      expect(filePaths.length).toMatchInlineSnapshot(`112`);
+      expect(filePaths.length).toMatchInlineSnapshot(`113`);
       expect(filePaths).toContainEqual(expect.stringContaining('nested'));
 
       for (const filePath of filePaths) {

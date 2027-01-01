@@ -16,7 +16,7 @@ import * as roles from './operations/roles';
 import * as schemas from './operations/schemas';
 import * as sequences from './operations/sequences';
 import * as sql from './operations/sql';
-import type { ColumnDefinitions } from './operations/tables';
+import type { ColumnDefinitionsInput } from './operations/tables';
 import * as tables from './operations/tables';
 import * as triggers from './operations/triggers';
 import * as types from './operations/types';
@@ -81,7 +81,7 @@ export class MigrationBuilder {
    * @see https://www.postgresql.org/docs/current/sql-createtable.html
    */
   public readonly createTable: (
-    ...args: Parameters<tables.CreateTable>
+    ...args: Parameters<ReturnType<typeof tables.createTable>>
   ) => void;
 
   /**
@@ -123,7 +123,9 @@ export class MigrationBuilder {
    *
    * @see https://www.postgresql.org/docs/current/sql-altertable.html
    */
-  public readonly addColumns: (...args: Parameters<tables.AddColumns>) => void;
+  public readonly addColumns: (
+    ...args: Parameters<ReturnType<typeof tables.addColumns>>
+  ) => void;
 
   /**
    * Remove columns from a table.
@@ -161,7 +163,9 @@ export class MigrationBuilder {
    *
    * @see https://www.postgresql.org/docs/current/sql-altertable.html
    */
-  public readonly addColumn: (...args: Parameters<tables.AddColumns>) => void;
+  public readonly addColumn: (
+    ...args: Parameters<ReturnType<typeof tables.addColumns>>
+  ) => void;
 
   /**
    * Remove a column from a table.
@@ -180,7 +184,7 @@ export class MigrationBuilder {
    * @see https://www.postgresql.org/docs/current/sql-altertable.html
    */
   public readonly addConstraint: (
-    ...args: Parameters<tables.CreateConstraint>
+    ...args: Parameters<tables.AddConstraint>
   ) => void;
 
   /**
@@ -210,7 +214,7 @@ export class MigrationBuilder {
    */
 
   public readonly createConstraint: (
-    ...args: Parameters<tables.CreateConstraint>
+    ...args: Parameters<tables.AddConstraint>
   ) => void;
 
   /**
@@ -858,7 +862,7 @@ export class MigrationBuilder {
 
   constructor(
     db: DB,
-    typeShorthands: ColumnDefinitions | undefined,
+    typeShorthands: ColumnDefinitionsInput | undefined,
     shouldDecamelize: boolean,
     logger: Logger,
     pretty: boolean = false

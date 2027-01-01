@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Migration, RunnerOption } from '../../src';
+import type { RunnerOption } from '../../src';
 import type { DBConnection } from '../../src/db';
 import { loadMigrations } from '../../src/runner';
 
@@ -29,7 +29,7 @@ describe('loadMigrations with tsconfigPaths', () => {
   it('should resolve tsconfig path aliases when given an explicit tsconfig path', async () => {
     const dir = resolve(import.meta.dirname, 'tsconfig-paths/migrations');
 
-    const migrations: Migration[] = await loadMigrations(
+    const migrations = await loadMigrations(
       db,
       createOptions(dir, tsconfigPath),
       console

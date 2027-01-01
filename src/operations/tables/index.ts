@@ -11,3 +11,9 @@ export * from './renameColumn';
 export * from './renameConstraint';
 export * from './renameTable';
 export * from './shared';
+export type {
+  AddTableConstraint,
+  ColumnConstraint,
+  ConstraintIndexOptions,
+  TableConstraint,
+} from './structuredConstraints';

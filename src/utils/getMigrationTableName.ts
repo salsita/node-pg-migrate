@@ -1,4 +1,5 @@
 import { getMigrationTableSchema, quote } from '.';
+import type { ColumnDefinitionsInput } from '../operations/tables';
 import type { RunnerOption } from '../runner';
 
 /**
@@ -9,7 +10,7 @@ import type { RunnerOption } from '../runner';
  * same table, in a schema spelled like the ones `CREATE SCHEMA` and `SET search_path` use.
  */
 export function getMigrationTableName(
-  options: RunnerOption,
+  options: RunnerOption<ColumnDefinitionsInput>,
   schema: string = getMigrationTableSchema(options)
 ): string {
   return `${quote(schema)}.${quote(options.migrationsTable)}`;
