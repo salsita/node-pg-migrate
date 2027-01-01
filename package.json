@@ -108,7 +108,7 @@
     "pg": "8.23.1",
     "testcontainers": "12.2.2",
     "tsdown": "0.23.7",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "typescript-6": "npm:typescript@6.0.3",
     "vitepress": "2.0.0-alpha.21",
     "vitest": "5.1.2"
