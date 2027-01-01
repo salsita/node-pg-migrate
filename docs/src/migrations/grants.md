@@ -34,7 +34,8 @@ Pass these in the same `grant_roles_options` object as the regular options. They
 With `onlyAdminOption: true`, the inferred `down` removes the admin option but
 **keeps the role membership**, so it does not fully undo the grant.
 Use it together with `withAdminOption: true`. Without it, `up` grants the
-membership and the rollback removes nothing.
+membership but no admin option. The rollback leaves the membership in place, and
+still revokes any admin option that was granted before `up`.
 
 ## Reverse Operation: `revokeRoles`
 
@@ -94,7 +95,8 @@ Pass these in the same `grant_options` object as the regular options. They apply
 With `onlyGrantOption: true`, the inferred `down` removes the grant option but
 **keeps the privileges**, so it does not fully undo the grant.
 Use it together with `withGrantOption: true`. Without it, `up` grants the
-privileges and the rollback removes nothing.
+privileges but no grant option. The rollback leaves the privileges in place, and
+still revokes any grant option that was granted before `up`.
 
 Use `{ schema: 'app', name: 'foo' }` to select a schema-qualified table. The
 top-level `schema` option is used only with `tables: 'ALL'`; named selections
@@ -183,7 +185,8 @@ Pass these in the same `grant_options` object as the regular options. They apply
 With `onlyGrantOption: true`, the inferred `down` removes the grant option but
 **keeps the privileges**, so it does not fully undo the grant.
 Use it together with `withGrantOption: true`. Without it, `up` grants the
-privileges and the rollback removes nothing.
+privileges but no grant option. The rollback leaves the privileges in place, and
+still revokes any grant option that was granted before `up`.
 
 ```ts
 pgm.grantOnSequences({
@@ -293,7 +296,8 @@ Pass these in the same `grant_options` object as the regular options. They apply
 With `onlyGrantOption: true`, the inferred `down` removes the grant option but
 **keeps the privileges**, so it does not fully undo the grant.
 Use it together with `withGrantOption: true`. Without it, `up` grants the
-privileges and the rollback removes nothing.
+privileges but no grant option. The rollback leaves the privileges in place, and
+still revokes any grant option that was granted before `up`.
 
 ## Reverse Operation: `revokeOnSchemas`
 

@@ -25,6 +25,8 @@ const migrationName = '1000000000000_grant_option';
 const grantCases = [
   {
     method: 'grantOnTables',
+    existing:
+      'GRANT SELECT ON grant_option.selected TO grantee WITH GRANT OPTION',
     grant: (withOption: boolean) =>
       `pgm.grantOnTables({
         tables: { schema: 'grant_option', name: 'selected' }, privileges: 'SELECT',
@@ -35,6 +37,8 @@ const grantCases = [
   },
   {
     method: 'grantOnSequences',
+    existing:
+      'GRANT USAGE ON SEQUENCE grant_option.numbers TO grantee WITH GRANT OPTION',
     grant: (withOption: boolean) =>
       `pgm.grantOnSequences({
         sequences: { schema: 'grant_option', name: 'numbers' }, privileges: 'USAGE',
@@ -45,6 +49,7 @@ const grantCases = [
   },
   {
     method: 'grantOnSchemas',
+    existing: 'GRANT USAGE ON SCHEMA granted TO grantee WITH GRANT OPTION',
     grant: (withOption: boolean) =>
       `pgm.grantOnSchemas({
         schemas: 'granted', privileges: 'USAGE',
@@ -55,6 +60,7 @@ const grantCases = [
   },
   {
     method: 'grantRoles',
+    existing: 'GRANT parent TO grantee WITH ADMIN OPTION',
     grant: (withOption: boolean) =>
       `pgm.grantRoles('parent', 'grantee', {
         withAdminOption: ${withOption}, onlyAdminOption: true
@@ -134,33 +140,50 @@ describe.each(PG_VERSIONS)(
       });
     }
 
-    describe.each(grantCases)('$method', ({ grant, held, option }) => {
-      async function state() {
-        return (
-          await client.query<{ held: boolean; option: boolean }>(
-            `SELECT ${held} AS held, ${option} AS option`
-          )
-        ).rows[0];
+    describe.each(grantCases)(
+      '$method',
+      ({ existing, grant, held, option }) => {
+        async function state() {
+          return (
+            await client.query<{ held: boolean; option: boolean }>(
+              `SELECT ${held} AS held, ${option} AS option`
+            )
+          ).rows[0];
+        }
+
+        it.each([
+          { name: 'removes only the option', withOption: true },
+          {
+            name: 'keeps access when up did not grant the option',
+            withOption: false,
+          },
+        ])('$name', async ({ withOption }) => {
+          await writeFile(
+            join(dir, `${migrationName}.mjs`),
+            `export function up(pgm) { ${grant(withOption)}; }`
+          );
+
+          await migrate('up');
+          expect(await state()).toEqual({ held: true, option: withOption });
+
+          await migrate('down');
+          expect(await state()).toEqual({ held: true, option: false });
+        });
+
+        it('revokes an existing option even when up did not grant it', async () => {
+          await client.query(existing);
+          await writeFile(
+            join(dir, `${migrationName}.mjs`),
+            `export function up(pgm) { ${grant(false)}; }`
+          );
+
+          await migrate('up');
+          expect(await state()).toEqual({ held: true, option: true });
+
+          await migrate('down');
+          expect(await state()).toEqual({ held: true, option: false });
+        });
       }
-
-      it.each([
-        { name: 'removes only the option', withOption: true },
-        {
-          name: 'removes nothing when the option was not granted',
-          withOption: false,
-        },
-      ])('$name', async ({ withOption }) => {
-        await writeFile(
-          join(dir, `${migrationName}.mjs`),
-          `export function up(pgm) { ${grant(withOption)}; }`
-        );
-
-        await migrate('up');
-        expect(await state()).toEqual({ held: true, option: withOption });
-
-        await migrate('down');
-        expect(await state()).toEqual({ held: true, option: false });
-      });
-    });
+    );
   }
 );

@@ -139,8 +139,7 @@ You can print the installed version with `node-pg-migrate --version` (alias `-i`
 | `node-pg-migrate status`                  |         lists applied and pending migrations, including applied migrations missing from the configured source.          |
 
 `{name}` must be the full migration name: the file name, including the timestamp prefix,
-without its extension. For SQL pairs, leave off the whole `.up.sql` or `.down.sql` ending:
-`001_init.up.sql` and `001_init.down.sql` are both named `001_init`.
+without its extension. For example, `001_init.js` is named `001_init`.
 
 `redo` uses one connection and advisory lock for both phases. On PostgreSQL, with the default
 `--single-transaction`, it commits only after both phases succeed. If reapplying a migration
@@ -354,7 +353,7 @@ apply to the `up`, `down` and `redo` commands:
 | `check-order`               |         | `true`                          | Check order of migrations before running them, to switch it off supply `--no-check-order`                                                                                                                                                                                               |
 | `single-transaction`        |         | `true`                          | Runs migrations in a shared transaction, including both phases of `redo`; to switch it off supply `--no-single-transaction`. See the transaction limitations above                                                                                                                      |
 | `no-lock`                   |         | `false`                         | Disables locking mechanism and checks                                                                                                                                                                                                                                                   |
-| `lock-value`                |         | `number`                        | Value to use for the lock                                                                                                                                                                                                                                                               |
+| `lock-value`                |         | `number`                        | Value to use for the lock (default: 7241865325823964)                                                                                                                                                                                                                                   |
 | `advisory-lock-mode`        |         | `fail`                          | Specify behavior when the migration advisory lock is already held by another process (`fail`, `wait`)                                                                                                                                                                                   |
 | `fake`                      |         | `false`                         | Mark migrations as run without actually performing them, (use with caution!)                                                                                                                                                                                                            |
 | `dry-run`                   |         | `false`                         | Print the SQL that would run without applying anything, [see](#dry-runs)                                                                                                                                                                                                                |
