@@ -5,7 +5,13 @@ import type { DBConnection } from './db';
 import { db as Db } from './db';
 import type { LogFn, Logger } from './logger';
 import type { RunMigration } from './migration';
-import { getMigrationFilePaths, Migration } from './migration';
+import {
+  getMigrationFilePaths,
+  Migration,
+  migrationHashColumn,
+} from './migration';
+import type { HistoryEntry } from './migrationIntegrity';
+import { checkMigrationHashes, rehashMigrations } from './migrationIntegrity';
 import type { MigrationLoaderConfig, MigrationUnit } from './migrationLoader';
 import { loadMigrationUnits } from './migrationLoader';
 import type { ColumnDefinitions } from './operations/tables';
@@ -84,7 +90,16 @@ export interface RunnerOptionConfig {
    * Direction of migration-run. `redo` reverts the selected migrations, then applies all
    * pending migrations using the same connection and advisory lock.
    */
-  direction: MigrationDirection | 'redo';
+  direction: MigrationDirection | 'redo' | 'rehash';
+
+  /**
+   * Verify all applied migrations' generated up SQL before running up, down or redo.
+   * Use direction 'rehash' to explicitly accept current definitions for existing history.
+   * Up actions must be deterministic and must not access pgm.db.
+   * Explicit down actions may use pgm.db after verification.
+   * @default false
+   */
+  checkIntegrity?: boolean;
 
   /**
    * Number of migration to run.
@@ -113,7 +128,8 @@ export interface RunnerOptionConfig {
   /**
    * Print the SQL that would be run without applying anything.
    *
-   * The whole session runs inside a read-only transaction, so nothing is created, recorded
+   * An integrity-checked preview in a caller-owned transaction uses a savepoint and blocks direct database access.
+   * Otherwise the session runs inside a read-only transaction, so nothing is created, recorded
    * or written - not the migrations schema, not the migrations table, and not any statement
    * a migration issues itself through `pgm.db.query(...)`. No advisory lock is taken.
    *
@@ -439,7 +455,8 @@ export async function loadMigrations(
               ignorePattern: options.ignorePattern,
               useGlob: options.useGlob,
               logger,
-            })
+            }),
+            options.checkIntegrity || options.direction === 'rehash'
           )
         : await loadMemoryMigrationUnits(options.migrations, logger);
     for (const { id: filePath, actions } of migrationUnits) {
@@ -728,7 +745,8 @@ async function migrationsTableExists(
 async function ensureMigrationsTable(
   db: DBConnection,
   options: RunnerOption,
-  hasMigrationsTable: boolean
+  hasMigrationsTable: boolean,
+  hasHashColumn: boolean
 ): Promise<void> {
   try {
     const fullTableName = getMigrationTableName(options);
@@ -745,9 +763,17 @@ async function ensureMigrationsTable(
           `ALTER TABLE ${fullTableName} ADD PRIMARY KEY (${idColumn})`
         );
       }
+      if (options.checkIntegrity && !hasHashColumn) {
+        await db.query(
+          `ALTER TABLE ${fullTableName} ADD COLUMN ${migrationHashColumn} text`
+        );
+      }
     } else {
+      const integrityColumn = options.checkIntegrity
+        ? `, ${migrationHashColumn} text`
+        : '';
       await db.query(
-        `CREATE TABLE ${fullTableName} (${idColumn} SERIAL PRIMARY KEY, ${nameColumn} varchar(255) NOT NULL, ${runOnColumn} timestamp NOT NULL)`
+        `CREATE TABLE ${fullTableName} (${idColumn} SERIAL PRIMARY KEY, ${nameColumn} varchar(255) NOT NULL, ${runOnColumn} timestamp NOT NULL${integrityColumn})`
       );
     }
   } catch (error: any) {
@@ -836,15 +862,51 @@ AND NOT EXISTS (
     : timestampOrder;
 }
 
-async function getRunMigrations(
+async function hasMigrationHashColumn(
   db: DBConnection,
   options: RunnerOption
-): Promise<string[]> {
-  const orderBy = await getMigrationHistoryOrderBy(db, options);
-  return db.column(
-    nameColumn,
-    `SELECT ${nameColumn} FROM ${getMigrationTableName(options)} ${orderBy}`
+): Promise<boolean> {
+  const parameters = queryParameters();
+  const column = await db.select(
+    `SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = (SELECT c.oid ${ownMigrationsTable(options, parameters)}) AND attname = '${migrationHashColumn}' AND NOT attisdropped`,
+    parameters.values
   );
+  return column.length > 0;
+}
+
+async function shouldWarnAboutMissingHash(
+  db: DBConnection,
+  options: RunnerOption
+): Promise<boolean> {
+  // A failed catalog query can abort the caller's transaction. Unchecked
+  // writers need no SELECT privilege on the hash column or its metadata.
+  const access = await db.select(
+    "SELECT 1 WHERE pg_catalog.has_table_privilege('pg_catalog.pg_attribute', 'SELECT')"
+  );
+  return access.length > 0 && hasMigrationHashColumn(db, options);
+}
+
+/** Use one ordering policy for status, execution, integrity checks and both redo phases. */
+async function getRunMigrations(
+  db: DBConnection,
+  options: RunnerOption,
+  details: 'name' | 'status' | 'hash' = 'name'
+): Promise<HistoryEntry[]> {
+  const orderBy = await getMigrationHistoryOrderBy(db, options);
+  const from = `FROM ${getMigrationTableName(options)} ${orderBy}`;
+  if (details === 'status') {
+    return (
+      await db.select({
+        text: `SELECT ${nameColumn}, floor(extract(epoch FROM ${runOnColumn}::timestamptz) * 1000) AS "runOn" ${from}`,
+        types: { getTypeParser: () => (value: string) => value },
+      })
+    ).map(({ name, runOn }: { name: string; runOn: string }) => ({
+      name,
+      runOn: new Date(Number(runOn)),
+    }));
+  }
+  const hash = details === 'hash' ? `, ${migrationHashColumn} AS hash` : '';
+  return db.select(`SELECT ${nameColumn}${hash} ${from}`);
 }
 
 /**
@@ -978,7 +1040,8 @@ function describeHistoryElsewhere(
 
 interface MigrationHistory {
   hasMigrationsTable: boolean;
-  appliedMigrations: Array<Pick<MigrationStatus, 'name' | 'runOn'>>;
+  appliedMigrations: HistoryEntry[];
+  hasHashColumn: boolean;
 }
 
 /**
@@ -994,20 +1057,18 @@ async function readMigrationHistory(
   purpose: 'run' | 'status'
 ): Promise<MigrationHistory> {
   const hasMigrationsTable = await migrationsTableExists(db, options);
-  const appliedMigrations: MigrationHistory['appliedMigrations'] =
-    hasMigrationsTable
-      ? purpose === 'status'
-        ? (
-            await db.select({
-              text: `SELECT ${nameColumn}, floor(extract(epoch FROM ${runOnColumn}::timestamptz) * 1000) AS "runOn" FROM ${getMigrationTableName(options)} ${await getMigrationHistoryOrderBy(db, options)}`,
-              types: { getTypeParser: () => (value: string) => value },
-            })
-          ).map(({ name, runOn }: { name: string; runOn: string }) => ({
-            name,
-            runOn: new Date(Number(runOn)),
-          }))
-        : (await getRunMigrations(db, options)).map((name) => ({ name }))
-      : [];
+  const hasHashColumn =
+    hasMigrationsTable &&
+    purpose === 'run' &&
+    (options.checkIntegrity || options.direction === 'rehash') &&
+    (await hasMigrationHashColumn(db, options));
+  const appliedMigrations = hasMigrationsTable
+    ? await getRunMigrations(
+        db,
+        options,
+        purpose === 'status' ? 'status' : hasHashColumn ? 'hash' : 'name'
+      )
+    : [];
   const history =
     appliedMigrations.length === 0
       ? await findHistoryElsewhere(db, options)
@@ -1019,7 +1080,7 @@ async function readMigrationHistory(
     );
   }
 
-  return { hasMigrationsTable, appliedMigrations };
+  return { hasMigrationsTable, appliedMigrations, hasHashColumn };
 }
 
 /**
@@ -1031,11 +1092,12 @@ async function readHistoryAndMigrations(
   db: DBConnection,
   options: RunnerOption,
   logger: Logger,
-  purpose: 'run' | 'status' = 'run'
+  purpose: 'run' | 'status',
+  migrationDb: DBConnection = db
 ): Promise<[MigrationHistory, Migration[]]> {
   const [history, migrations] = await Promise.allSettled([
     readMigrationHistory(db, options, purpose),
-    loadMigrations(db, options, logger),
+    loadMigrations(migrationDb, options, logger),
   ]);
 
   if (history.status === 'rejected') {
@@ -1119,17 +1181,6 @@ function checkOrder(runNames: string[], migrations: Migration[]): void {
 }
 
 export type MigrationDirection = 'up' | 'down';
-
-function runMigrations(
-  toRun: Migration[],
-  method: 'markAsRun' | 'apply',
-  direction: MigrationDirection
-): Promise<unknown> {
-  return toRun.reduce<Promise<unknown>>(
-    (promise, migration) => promise.then(() => migration[method](direction)),
-    Promise.resolve()
-  );
-}
 
 function hasSqlState(error: unknown, code: string): boolean {
   return (
@@ -1235,10 +1286,22 @@ export async function getMigrationStatus(
 
 export async function runner(options: RunnerOption): Promise<RunMigration[]> {
   const logger = getLogger(options);
+  if (
+    options.direction === 'rehash' &&
+    (options.fake ||
+      options.file !== undefined ||
+      options.count !== undefined ||
+      options.timestamp)
+  ) {
+    throw new Error(
+      'rehash accepts all applied migrations and cannot be combined with fake, file, count or timestamp.'
+    );
+  }
   const db = getDatabase(options, logger);
   const dbClient = 'dbClient' in options ? options.dbClient : undefined;
   const dryRun = Boolean(options.dryRun);
   let readOnlyTransaction = false;
+  let previewSavepoint = false;
   let lockAcquired = false;
   let ddlAutocommit: string | undefined;
   let searchPath: string | undefined;
@@ -1246,7 +1309,13 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
   try {
     await db.createConnection();
 
-    if (dbClient && options.schema && !(await isInTransaction(db))) {
+    const rehash = options.direction === 'rehash';
+    const callerTransaction = Boolean(
+      dbClient &&
+      (options.schema || rehash || (dryRun && options.checkIntegrity)) &&
+      (await isInTransaction(db))
+    );
+    if (dbClient && options.schema && !rehash && !callerTransaction) {
       // A supplied client goes back to its caller, often a pool, so what runs on
       // it next must not end up in the schemas of the migrations.
       //
@@ -1256,13 +1325,25 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
       searchPath = await getSearchPath(db);
     }
 
-    if (dryRun || options.singleTransaction) {
+    if (dryRun || options.singleTransaction || (rehash && callerTransaction)) {
       // Capture the caller's setting before SET, so even failed verification can restore it.
       ddlAutocommit = await getSetting(db, AUTOCOMMIT_BEFORE_DDL);
       await assertTransactionIsEnforceable(db, dryRun, ddlAutocommit);
     }
 
-    if (dryRun) {
+    let migrationDb = db;
+    if (dryRun && callerTransaction && (options.checkIntegrity || rehash)) {
+      // A savepoint restores local setup but cannot enforce read-only access.
+      // Keep explicit down actions off the caller's connection as well.
+      const refuseAccess = (): never => {
+        throw new Error(
+          'Cannot use pgm.db during an integrity preview in a caller-owned transaction. Use an idle client to preview a down action that reads the database.'
+        );
+      };
+      migrationDb = { ...db, query: refuseAccess, select: refuseAccess };
+      await db.query('SAVEPOINT pgm_integrity_preview');
+      previewSavepoint = true;
+    } else if (dryRun) {
       // From here on the database itself refuses every write, including the ones we do not
       // control: a migration reaching for `pgm.db.query('DROP TABLE ...')` is stopped by
       // the server rather than by our own honor system.
@@ -1279,9 +1360,31 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
     }
 
     // Before anything is created: a run that is refused must leave the database as it was.
-    const [{ hasMigrationsTable, appliedMigrations }, migrations] =
-      await readHistoryAndMigrations(db, options, logger);
+    const [
+      { hasMigrationsTable, appliedMigrations, hasHashColumn },
+      migrations,
+    ] = await readHistoryAndMigrations(db, options, logger, 'run', migrationDb);
     const runNames = appliedMigrations.map(({ name }) => name);
+
+    if (options.checkIntegrity || options.direction === 'rehash') {
+      const hashes = await checkMigrationHashes(
+        appliedMigrations,
+        migrations,
+        options,
+        logger
+      );
+      if (options.direction === 'rehash') {
+        return await rehashMigrations(
+          db,
+          options,
+          logger,
+          migrations,
+          hashes,
+          hasHashColumn,
+          callerTransaction
+        );
+      }
+    }
 
     await useSchemas(db, options, dryRun, logger);
 
@@ -1296,7 +1399,12 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
         );
       }
     } else {
-      await ensureMigrationsTable(db, options, hasMigrationsTable);
+      await ensureMigrationsTable(
+        db,
+        options,
+        hasMigrationsTable,
+        hasHashColumn
+      );
     }
 
     if (options.checkOrder !== false) {
@@ -1333,7 +1441,20 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
       for (const migration of batch) {
         logger.info(`> - ${migration.name}`);
       }
-      await runMigrations(batch, method, batchDirection);
+      const warnAboutHash =
+        batchDirection === 'up' &&
+        !dryRun &&
+        !options.checkIntegrity &&
+        hasMigrationsTable &&
+        (await shouldWarnAboutMissingHash(db, options));
+      for (const migration of batch) {
+        await migration[method](batchDirection);
+        if (warnAboutHash) {
+          logger.warn(
+            `> Recorded ${migration.name} without migration_hash. Review with rehash --dry-run before accepting a new baseline. Use --check-integrity on future runs.`
+          );
+        }
+      }
     };
 
     const applyMigrations = async (): Promise<Migration[]> => {
@@ -1353,8 +1474,12 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
         const reverted = new Set(toRun.map(({ name }) => name));
         const remainingNames = dryRun
           ? runNames.filter((name) => !reverted.has(name))
-          : await getRunMigrations(db, upOptions);
-        const upMigrations = await loadMigrations(db, upOptions, logger);
+          : (await getRunMigrations(db, upOptions)).map(({ name }) => name);
+        // Reuse the definitions checked under the lock. Reverted rows must use their
+        // verified up commands even when a factory returns different actions on reload.
+        const upMigrations = options.checkIntegrity
+          ? migrations
+          : await loadMigrations(db, upOptions, logger);
 
         if (options.checkOrder !== false) {
           checkOrder(remainingNames, upMigrations);
@@ -1424,6 +1549,14 @@ export async function runner(options: RunnerOption): Promise<RunMigration[]> {
     }));
   } finally {
     if (db.connected()) {
+      if (previewSavepoint) {
+        try {
+          await db.query('ROLLBACK TO SAVEPOINT pgm_integrity_preview');
+          await db.query('RELEASE SAVEPOINT pgm_integrity_preview');
+        } catch (error) {
+          logger.warn(String(error));
+        }
+      }
       if (readOnlyTransaction) {
         // Ends the read-only transaction. It cannot have changed anything, but leaving it
         // open would strand the session for an externally provided client.
