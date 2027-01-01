@@ -191,5 +191,125 @@ describe.each(PG_VERSIONS)(
         ).toEqual([{ function: null }]);
       }
     );
+
+    function prefixEventsTriggerDefinition(prefix: string): string {
+      return `
+        { schema: 'trigger_columns', name: 'events' },
+        'event_prefix',
+        {
+          replaceTrigger: true,
+          when: 'BEFORE',
+          operation: 'INSERT',
+          level: 'ROW',
+          language: 'plpgsql',
+          replace: true,
+          function: { schema: 'trigger_columns', name: 'prefix_events' },
+          functionParams: [${JSON.stringify(prefix)}],
+        },
+        \`BEGIN
+          NEW.event := TG_ARGV[0] || ': ' || NEW.event;
+          RETURN NEW;
+        END;\``;
+    }
+
+    async function prefixEventFunctionExists(): Promise<boolean> {
+      const result = await client.query(
+        "SELECT EXISTS(SELECT * FROM pg_proc WHERE proname = 'prefix_events')"
+      );
+      return result.rows[0].exists;
+    }
+
+    async function insertIntoEvents(text: string): Promise<number> {
+      const result = await client.query(
+        'INSERT INTO trigger_columns.events (event) VALUES ($1) RETURNING ID',
+        [text]
+      );
+      return result.rows[0].id;
+    }
+
+    async function queryEvents(id: number): Promise<string> {
+      const result = await client.query(
+        `SELECT event FROM trigger_columns.events WHERE id = $1`,
+        [id]
+      );
+      return result.rows[0].event;
+    }
+
+    it('replaces triggers when using replaceTrigger', async () => {
+      const options = {
+        databaseUrl: container.getConnectionUri(),
+        dir,
+        schema: 'trigger_columns',
+        migrationsSchema: 'trigger_columns',
+        migrationsTable: 'pgmigrations',
+        count: 1,
+        log: () => {},
+      };
+
+      let resultId;
+      await writeFile(
+        join(dir, `${migrationName}-1.mjs`),
+        `
+        export function up(pgm) {
+          pgm.createTrigger(
+            ${prefixEventsTriggerDefinition('1')}
+          );
+        }`
+      );
+      await runner({ ...options, direction: 'up' });
+      expect(await prefixEventFunctionExists()).toBe(true);
+      resultId = await insertIntoEvents('first call');
+      expect(await queryEvents(resultId)).toEqual('1: first call');
+
+      await writeFile(
+        join(dir, `${migrationName}-2.mjs`),
+        `
+        export function up(pgm) {
+          pgm.createTrigger(
+            ${prefixEventsTriggerDefinition('2')}
+          );
+        }
+
+        // Correct functionality if you want to have the migration return
+        // to the previous state on a down step
+        export function down(pgm) {
+          pgm.createTrigger(
+            ${prefixEventsTriggerDefinition('1')}
+          );
+        }`
+      );
+      await runner({ ...options, direction: 'up' });
+      expect(await prefixEventFunctionExists()).toBe(true);
+      resultId = await insertIntoEvents('second call');
+      expect(await queryEvents(resultId)).toEqual('2: second call');
+
+      await writeFile(
+        join(dir, `${migrationName}-3.mjs`),
+        `
+        // Acceptable if you're willing to have no trigger or function at all
+        // on a down step
+        export function up(pgm) {
+          pgm.createTrigger(
+            ${prefixEventsTriggerDefinition('3')}
+          );
+        }`
+      );
+      await runner({ ...options, direction: 'up' });
+      expect(await prefixEventFunctionExists()).toBe(true);
+      resultId = await insertIntoEvents('third call');
+      expect(await queryEvents(resultId)).toEqual('3: third call');
+
+      // trigger and function are now gone
+      await runner({ ...options, direction: 'down' });
+      expect(await prefixEventFunctionExists()).toBe(false);
+      resultId = await insertIntoEvents('fourth call');
+      expect(await queryEvents(resultId)).toEqual('fourth call');
+
+      // but they return due to the explicit down in migration-2
+      await runner({ ...options, direction: 'down' });
+      expect(await prefixEventFunctionExists()).toBe(true);
+      resultId = await insertIntoEvents('fifth call');
+      expect(await queryEvents(resultId)).toEqual('1: fifth call');
+    });
   }
 );
