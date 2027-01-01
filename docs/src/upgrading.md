@@ -298,6 +298,25 @@ npm run migrate create my-migration -j ts
 The version flag is `-i`/`--version` (unchanged), and the minimum supported
 Node.js version is now `>=22.12.0`.
 
+#### `pgm.sql` no longer expands placeholders inside values
+
+`pgm.sql(sql, args)` now replaces placeholders only in the `sql` statement. In
+earlier versions, a placeholder inside an argument value could be expanded too.
+It is now kept as plain text, which can cause a PostgreSQL syntax error.
+
+If a migration relies on this, move the placeholder into the statement:
+
+```js
+// Before
+pgm.sql('SELECT {expr} FROM t', {
+  expr: pgm.func('COALESCE({col}, 0)'),
+  col: 'amount',
+});
+
+// After
+pgm.sql('SELECT COALESCE({col}, 0) FROM t', { col: 'amount' });
+```
+
 #### SQL statements are now single-line by default
 
 The generated SQL statements are now emitted on a **single line by default**.

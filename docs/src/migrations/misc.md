@@ -83,6 +83,14 @@ the library cannot infer which rows should be removed.
 are quoted as identifiers. To insert string data, use [pgm.insert](#operation-pgm-insert).
 Without `args`, the SQL is queued without template substitutions.
 
+Placeholders are only replaced in the `sql` statement itself. A placeholder inside
+an argument value, including a `pgm.func` value, is kept as plain text. Put every
+placeholder in the statement:
+
+```js
+pgm.sql('SELECT COALESCE({col}, 0) FROM t', { col: 'amount' });
+```
+
 ## Operation `pgm.func`
 
 #### `pgm.func( sql )`
