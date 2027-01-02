@@ -33,18 +33,34 @@
 | `role`        | `string` or `array[string]` | role or array of roles |
 | `admin`       | `string` or `array[string]` | role or array of roles |
 
+### Automatic rollback only
+
+Pass these in the same `role_options` object as the regular options. They apply only when
+`createRole` is reversed automatically.
+
+| Option     | Type      | Description                                               |
+| ---------- | --------- | --------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the role no longer exists; default `false` |
+
 ## Reverse Operation: `dropRole`
 
-#### `pgm.dropRole( role_name )`
+#### `pgm.dropRole( role_name, options )`
 
 > [!IMPORTANT]
 > Drop a role - [postgres docs](http://www.postgresql.org/docs/current/static/sql-droprole.html)
 
 ### Arguments
 
-| Name        | Type                      | Description              |
-| ----------- | ------------------------- | ------------------------ |
-| `role_name` | [Name](/migrations/#type) | name of the role to drop |
+| Name        | Type                      | Description                       |
+| ----------- | ------------------------- | --------------------------------- |
+| `role_name` | [Name](/migrations/#type) | name of the role to drop          |
+| `options`   | `object`                  | Check below for available options |
+
+### options
+
+| Option     | Type      | Description                  |
+| ---------- | --------- | ---------------------------- |
+| `ifExists` | `boolean` | drops role only if it exists |
 
 ## Operation: `alterRole`
 

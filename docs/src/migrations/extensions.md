@@ -2,7 +2,7 @@
 
 ## Operation: `createExtension`
 
-#### `pgm.createExtension( extension )`
+#### `pgm.createExtension( extension, options )`
 
 > [!IMPORTANT]
 > Install postgres extension(s) - [postgres docs](http://www.postgresql.org/docs/current/static/sql-createextension.html)
@@ -23,9 +23,19 @@
 | `ifNotExists` | `boolean` | Install extension only if it does not exist (default `false`)      |
 | `schema`      | `string`  | The name of the schema in which to install the extension's objects |
 
+#### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createExtension` is reversed automatically.
+
+| Option     | Type      | Description                                                    |
+| ---------- | --------- | -------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the extension no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                   |
+
 ## Reverse Operation: `dropExtension`
 
-#### `pgm.dropExtension( extension )`
+#### `pgm.dropExtension( extension, options )`
 
 > [!IMPORTANT]
 > Un-install postgres extension(s) - [postgres docs](http://www.postgresql.org/docs/current/static/sql-dropextension.html)

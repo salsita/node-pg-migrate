@@ -45,6 +45,15 @@ The policy mode can only be set by `createPolicy`. To change it, drop and recrea
 the policy; `alterPolicy` cannot change whether a policy is permissive or
 restrictive.
 
+#### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createPolicy` is reversed automatically.
+
+| Option     | Type      | Description                                                 |
+| ---------- | --------- | ----------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the policy no longer exists; default `false` |
+
 ## Reverse Operation: `dropPolicy`
 
 #### `pgm.dropPolicy( tableName, policyName, options )`

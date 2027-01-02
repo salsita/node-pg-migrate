@@ -57,6 +57,20 @@ pgm.addConstraint('orders', 'orders_customer_key', {
 });
 ```
 
+#### Automatic rollback only
+
+Pass these in the same `expression` object as the regular options. They apply only when
+`addConstraint` is reversed automatically.
+
+| Option          | Type      | Description                                                     |
+| --------------- | --------- | --------------------------------------------------------------- |
+| `ifExists`      | `boolean` | do not fail if the constraint no longer exists; default `false` |
+| `cascade`       | `boolean` | also drop dependent objects; default `false`                    |
+| `ifTableExists` | `boolean` | do not fail if the table no longer exists; default `false`      |
+
+Automatic reversal requires a `constraint_name` and does not work with a raw SQL
+`expression`.
+
 ## Reverse Operation: `dropConstraint`
 
 #### `pgm.dropConstraint( tablename, constraint_name, options )`

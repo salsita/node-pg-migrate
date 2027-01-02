@@ -25,6 +25,16 @@
 | `check`          | `string`                           | SQL for a check constraint for this column                                                                                   |
 | `constraintName` | `string`                           | Name for constraint                                                                                                          |
 
+#### Automatic rollback only
+
+Pass these in the same `options` object as the regular options. They apply only when
+`createDomain` is reversed automatically.
+
+| Option     | Type      | Description                                                 |
+| ---------- | --------- | ----------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the domain no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                |
+
 ### Reverse Operation: `dropDomain`
 
 #### `pgm.dropDomain( domain_name, drop_options )`
@@ -48,7 +58,7 @@
 
 ## Operation: `alterDomain`
 
-#### `pgm.alterDomain( domain_name, type, options )`
+#### `pgm.alterDomain( domain_name, options )`
 
 > [!IMPORTANT]
 > Alter a domain - [postgres docs](https://www.postgresql.org/docs/current/static/sql-alterdomain.html)
@@ -65,7 +75,6 @@
 | Option           | Type                               | Description                                                                                              |
 | ---------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `default`        | [Value](columns.md#default-values) | Sets the default. `null` drops it, omitting it keeps it. See [Default values](columns.md#default-values) |
-| `collation`      | `string`                           | Collation of data type                                                                                   |
 | `notNull`        | `boolean`                          | Sets NOT NULL if true; drops it if false                                                                 |
 | `allowNull`      | `boolean`                          | Drops NOT NULL if true; false is ignored and warns unless `notNull: true`                                |
 | `check`          | `string`                           | sql for a check constraint for this column                                                               |

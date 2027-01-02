@@ -16,15 +16,15 @@
 | `values`       | `array[string]` or `object` | possible values for an enum type or names and types for a composite type |
 | `type_options` | `object`                    | Check below for available options                                        |
 
-### Options
+### Automatic rollback only
 
 `CREATE TYPE` itself takes no options - these are forwarded to the reverse
 operation (`dropType`) when the migration is rolled back.
 
-| Option     | Type      | Description                  |
-| ---------- | --------- | ---------------------------- |
-| `ifExists` | `boolean` | drops type only if it exists |
-| `cascade`  | `boolean` | drops also dependent objects |
+| Option     | Type      | Description                                               |
+| ---------- | --------- | --------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the type no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`              |
 
 ## Reverse Operation: `dropType`
 
@@ -47,7 +47,7 @@ operation (`dropType`) when the migration is rolled back.
 | `ifExists` | `boolean` | drops type only if it exists |
 | `cascade`  | `boolean` | drops also dependent objects |
 
-## Operation: `alterType`
+## Operation: `renameType`
 
 #### `pgm.renameType( type_name, new_type_name )`
 
@@ -69,7 +69,7 @@ To move a type between schemas, use SQL explicitly, for example
 `pgm.sql('ALTER TYPE "old_schema"."my_type" SET SCHEMA "new_schema"')`.
 Provide the corresponding SQL in your down migration to reverse that move.
 
-## Operation: `alterType`
+## Operation: `addTypeAttribute`
 
 #### `pgm.addTypeAttribute( type_name, attribute_name, attribute_type, attribute_options )`
 
@@ -86,14 +86,14 @@ Provide the corresponding SQL in your down migration to reverse that move.
 | `attribute_type`    | `string`                  | type of the attribute to add      |
 | `attribute_options` | `object`                  | Check below for available options |
 
-### Options
+### Automatic rollback only
 
 `ADD ATTRIBUTE` itself takes no options - these are forwarded to the reverse
 operation (`dropTypeAttribute`) when the migration is rolled back.
 
-| Option     | Type      | Description                                          |
-| ---------- | --------- | ---------------------------------------------------- |
-| `ifExists` | `boolean` | rollback drops the attribute only if it still exists |
+| Option     | Type      | Description                                                    |
+| ---------- | --------- | -------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the attribute no longer exists; default `false` |
 
 ### Example: automatic rollback
 
@@ -141,7 +141,7 @@ export const up = (pgm) => {
 This generates `ALTER TYPE "compfoo" DROP ATTRIBUTE IF EXISTS "f3";`.
 `ifExists` suppresses an error for a missing attribute; the type must still exist.
 
-## Operation: `alterType`
+## Operation: `setTypeAttribute`
 
 #### `pgm.setTypeAttribute( type_name, attribute_name, attribute_type )`
 
@@ -157,7 +157,7 @@ This generates `ALTER TYPE "compfoo" DROP ATTRIBUTE IF EXISTS "f3";`.
 | `attribute_name` | `string`                  | name of the attribute to set |
 | `attribute_type` | `string`                  | new type of the attribute    |
 
-## Operation: `alterType`
+## Operation: `addTypeValue`
 
 #### `pgm.addTypeValue( type_name, value, options )`
 
@@ -181,7 +181,7 @@ This generates `ALTER TYPE "compfoo" DROP ATTRIBUTE IF EXISTS "f3";`.
 | `before`      | `string`  | value before which the new value should be add |
 | `after`       | `string`  | value after which the new value should be add  |
 
-## Reverse Operation: `dropTypeValue`
+## Operation: `renameTypeAttribute`
 
 #### `pgm.renameTypeAttribute( type_name, attribute_name, new_attribute_name )`
 
@@ -196,7 +196,7 @@ This generates `ALTER TYPE "compfoo" DROP ATTRIBUTE IF EXISTS "f3";`.
 | `attribute_name`     | `string`                  | name of the attribute to rename |
 | `new_attribute_name` | `string`                  | new name of the attribute       |
 
-## Operation: `alterType`
+## Operation: `renameTypeValue`
 
 #### `pgm.renameTypeValue( type_name, value, new_value )`
 

@@ -17,11 +17,27 @@
 
 #### grant_roles_options
 
-| Option            | Type      | Default |
-| ----------------- | --------- | ------- |
-| `withAdminOption` | `boolean` | `false` |
-| `onlyAdminOption` | `boolean` | `false` |
-| `cascade`         | `boolean` | `false` |
+| Option            | Type      | Description     |
+| ----------------- | --------- | --------------- |
+| `withAdminOption` | `boolean` | default `false` |
+
+#### Automatic rollback only
+
+Pass these in the same `grant_roles_options` object as the regular options. They apply only when
+`grantRoles` is reversed automatically.
+
+| Option            | Type      | Description                                                       |
+| ----------------- | --------- | ----------------------------------------------------------------- |
+| `onlyAdminOption` | `boolean` | revoke only the admin option, not the membership; default `false` |
+| `cascade`         | `boolean` | revoke dependent memberships on PostgreSQL 16+ (default `false`)  |
+
+With `onlyAdminOption: true`, the inferred `down` issues `REVOKE ADMIN OPTION FOR`
+and **keeps the role membership**. It can revoke an admin option that predates `up`,
+even when `withAdminOption` was omitted. On PostgreSQL 16 and later, an admin
+option from another grantor can remain in effect.
+
+On PostgreSQL 16+, the rollback fails without `cascade: true` if the recipient has
+granted the role to others.
 
 ## Reverse Operation: `revokeRoles`
 
@@ -67,7 +83,24 @@
 | `privileges`      | `array[TablePrivileges]` or `ALL`          | list of privileges                            |
 | `roles`           | [Name](/migrations/#type) or `array[Name]` | names of roles                                |
 | `withGrantOption` | `boolean`                                  | default `false`                               |
-| `cascade`         | `boolean`                                  | default `false`                               |
+
+#### Automatic rollback only
+
+Pass these in the same `grant_options` object as the regular options. They apply only when
+`grantOnTables` is reversed automatically.
+
+| Option            | Type      | Description                                                       |
+| ----------------- | --------- | ----------------------------------------------------------------- |
+| `onlyGrantOption` | `boolean` | revoke only the grant option, not the privileges; default `false` |
+| `cascade`         | `boolean` | also revoke dependent grants; default `false`                     |
+
+With `onlyGrantOption: true`, the inferred `down` issues `REVOKE GRANT OPTION FOR`
+and **keeps the privileges**. It can revoke a grant option that predates `up`,
+even when `withGrantOption` was omitted. A grant option from another grantor
+can remain in effect.
+
+The rollback fails without `cascade: true` if the recipient has granted the
+privileges to others.
 
 Use `{ schema: 'app', name: 'foo' }` to select a schema-qualified table. The
 top-level `schema` option is used only with `tables: 'ALL'`; named selections
@@ -142,8 +175,24 @@ pgm.grantOnTables({
 | `privileges`      | `SequencePrivilege`, `array[SequencePrivilege]`, or `ALL` | `SELECT`, `UPDATE`, or `USAGE`; `ALL` grants all sequence privileges |
 | `roles`           | [Name](/migrations/#type) or `array[Name]`                | Names of roles; `PUBLIC` grants to all roles                         |
 | `withGrantOption` | `boolean`                                                 | Allow recipients to grant privileges to others; default `false`      |
-| `onlyGrantOption` | `boolean`                                                 | Revoke only the grant option when reversing; default `false`         |
-| `cascade`         | `boolean`                                                 | Revoke dependent grants when reversing; default `false`              |
+
+#### Automatic rollback only
+
+Pass these in the same `grant_options` object as the regular options. They apply only when
+`grantOnSequences` is reversed automatically.
+
+| Option            | Type      | Description                                                       |
+| ----------------- | --------- | ----------------------------------------------------------------- |
+| `onlyGrantOption` | `boolean` | revoke only the grant option, not the privileges; default `false` |
+| `cascade`         | `boolean` | also revoke dependent grants; default `false`                     |
+
+With `onlyGrantOption: true`, the inferred `down` issues `REVOKE GRANT OPTION FOR`
+and **keeps the privileges**. It can revoke a grant option that predates `up`,
+even when `withGrantOption` was omitted. A grant option from another grantor
+can remain in effect.
+
+The rollback fails without `cascade: true` if the recipient has granted the
+privileges to others.
 
 ```ts
 pgm.grantOnSequences({
@@ -239,8 +288,24 @@ pgm.revokeOnSequences({
 | `privileges`      | `array[SchemaPrivileges]` or `ALL`         | list of privileges |
 | `roles`           | [Name](/migrations/#type) or `array[Name]` | names of roles     |
 | `withGrantOption` | `boolean`                                  | default `false`    |
-| `onlyGrantOption` | `boolean`                                  | default `false`    |
-| `cascade`         | `boolean`                                  | default `false`    |
+
+#### Automatic rollback only
+
+Pass these in the same `grant_options` object as the regular options. They apply only when
+`grantOnSchemas` is reversed automatically.
+
+| Option            | Type      | Description                                                       |
+| ----------------- | --------- | ----------------------------------------------------------------- |
+| `onlyGrantOption` | `boolean` | revoke only the grant option, not the privileges; default `false` |
+| `cascade`         | `boolean` | also revoke dependent grants; default `false`                     |
+
+With `onlyGrantOption: true`, the inferred `down` issues `REVOKE GRANT OPTION FOR`
+and **keeps the privileges**. It can revoke a grant option that predates `up`,
+even when `withGrantOption` was omitted. A grant option from another grantor
+can remain in effect.
+
+The rollback fails without `cascade: true` if the recipient has granted the
+privileges to others.
 
 ## Reverse Operation: `revokeOnSchemas`
 
@@ -262,6 +327,5 @@ pgm.revokeOnSequences({
 | `schemas`         | [Name](/migrations/#type) or `array[Name]` | Names of schemas             |
 | `privileges`      | `array[SchemaPrivileges]` or `ALL`         | list of privileges           |
 | `roles`           | [Name](/migrations/#type) or `array[Name]` | names of roles               |
-| `withGrantOption` | `boolean`                                  | default `false`              |
 | `onlyGrantOption` | `boolean`                                  | default `false`              |
 | `cascade`         | `boolean`                                  | drops also dependent objects |

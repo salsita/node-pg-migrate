@@ -30,19 +30,24 @@ If array of strings, it is interpreted as is, if array of objects:
 
 ### function_options
 
-| Option     | Type                      | Description                                                                |
-| ---------- | ------------------------- | -------------------------------------------------------------------------- |
-| `returns`  | `string`                  | returns clause                                                             |
-| `language` | `string`                  | language name of function definition                                       |
-| `replace`  | `boolean`                 | create or replace function                                                 |
-| `window`   | `boolean`                 | window function                                                            |
-| `behavior` | `string`                  | `IMMUTABLE`, `STABLE`, or `VOLATILE`                                       |
-| `security` | `string`                  | `INVOKER` or `DEFINER`                                                     |
-| `onNull`   | `boolean` or `string`     | `true` or `'RETURNS NULL'` for strict; `'CALLED'` for called on null input |
-| `parallel` | `string`                  | `UNSAFE`, `RESTRICTED`, or `SAFE`                                          |
-| `cost`     | `number`                  | positive finite estimated execution cost, in units of `cpu_operator_cost`  |
-| `rows`     | `number`                  | positive finite estimated result row count, for functions returning a set  |
-| `support`  | [Name](/migrations/#type) | planner support function name; requires superuser privileges               |
+| Option     | Type                      | Description                                                                         |
+| ---------- | ------------------------- | ----------------------------------------------------------------------------------- |
+| `returns`  | `string`                  | returns clause                                                                      |
+| `language` | `string`                  | language name of function definition                                                |
+| `replace`  | `boolean`                 | create or replace function                                                          |
+| `window`   | `boolean`                 | window function                                                                     |
+| `behavior` | `string`                  | `IMMUTABLE`, `STABLE`, or `VOLATILE`                                                |
+| `security` | `string`                  | `INVOKER` or `DEFINER`                                                              |
+| `onNull`   | `boolean` or `string`     | `true` or `'RETURNS NULL'` for strict; `'CALLED'` for called on null input          |
+| `parallel` | `string`                  | `UNSAFE`, `RESTRICTED`, or `SAFE`                                                   |
+| `cost`     | `number`                  | positive finite estimated execution cost, in units of `cpu_operator_cost`           |
+| `rows`     | `number`                  | positive finite estimated result row count, for functions returning a set           |
+| `support`  | [Name](/migrations/#type) | planner support function name; requires superuser privileges                        |
+| `set`      | `array[object]`           | configuration parameters for the function, each `{ configurationParameter, value }` |
+
+Each `set` entry emits `SET configurationParameter TO value`. The `value` is
+written into the SQL as given, so include quotes where SQL needs them. Use
+`'FROM CURRENT'` to emit `SET configurationParameter FROM CURRENT`.
 
 Planner estimates are emitted only when supplied; otherwise PostgreSQL chooses
 its defaults. `rows` is valid only for a set-returning function. PostgreSQL
@@ -76,6 +81,16 @@ This example wraps PostgreSQL's built-in integer series function with its matchi
 support function. Both `LANGUAGE internal` and `SUPPORT` require superuser
 privileges. A planner support function must implement the contract for the
 function it supports; see [PostgreSQL function optimization](https://www.postgresql.org/docs/current/xfunc-optimization.html).
+
+### Automatic rollback only
+
+Pass these in the same `function_options` object as the regular options. They apply only when
+`createFunction` is reversed automatically.
+
+| Option     | Type      | Description                                                   |
+| ---------- | --------- | ------------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the function no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                  |
 
 ## Reverse Operation: `dropFunction`
 

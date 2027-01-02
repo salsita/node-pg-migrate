@@ -21,6 +21,16 @@
 | `ifNotExists`   | `boolean` | adds `IF NOT EXISTS` clause        |
 | `authorization` | `string`  | alternative user to own new schema |
 
+### Automatic rollback only
+
+Pass these in the same `schema_options` object as the regular options. They apply only when
+`createSchema` is reversed automatically.
+
+| Option     | Type      | Description                                                 |
+| ---------- | --------- | ----------------------------------------------------------- |
+| `ifExists` | `boolean` | do not fail if the schema no longer exists; default `false` |
+| `cascade`  | `boolean` | also drop dependent objects; default `false`                |
+
 ## Reverse Operation: `dropSchema`
 
 #### `pgm.dropSchema( schema_name, drop_options )`
