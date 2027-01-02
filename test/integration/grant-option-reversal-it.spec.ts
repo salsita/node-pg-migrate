@@ -25,6 +25,13 @@ const migrationName = '1000000000000_grant_option';
 const grantCases = [
   {
     method: 'grantOnTables',
+    otherGrantor: `
+      GRANT USAGE ON SCHEMA grant_option TO issuer;
+      GRANT SELECT ON grant_option.selected TO issuer WITH GRANT OPTION;
+      SET ROLE issuer;
+      GRANT SELECT ON grant_option.selected TO grantee WITH GRANT OPTION;
+      RESET ROLE
+    `,
     existing:
       'GRANT SELECT ON grant_option.selected TO grantee WITH GRANT OPTION',
     grant: (withOption: boolean) =>
@@ -37,6 +44,13 @@ const grantCases = [
   },
   {
     method: 'grantOnSequences',
+    otherGrantor: `
+      GRANT USAGE ON SCHEMA grant_option TO issuer;
+      GRANT USAGE ON SEQUENCE grant_option.numbers TO issuer WITH GRANT OPTION;
+      SET ROLE issuer;
+      GRANT USAGE ON SEQUENCE grant_option.numbers TO grantee WITH GRANT OPTION;
+      RESET ROLE
+    `,
     existing:
       'GRANT USAGE ON SEQUENCE grant_option.numbers TO grantee WITH GRANT OPTION',
     grant: (withOption: boolean) =>
@@ -49,6 +63,12 @@ const grantCases = [
   },
   {
     method: 'grantOnSchemas',
+    otherGrantor: `
+      GRANT USAGE ON SCHEMA granted TO issuer WITH GRANT OPTION;
+      SET ROLE issuer;
+      GRANT USAGE ON SCHEMA granted TO grantee WITH GRANT OPTION;
+      RESET ROLE
+    `,
     existing: 'GRANT USAGE ON SCHEMA granted TO grantee WITH GRANT OPTION',
     grant: (withOption: boolean) =>
       `pgm.grantOnSchemas({
@@ -60,6 +80,12 @@ const grantCases = [
   },
   {
     method: 'grantRoles',
+    otherGrantor: `
+      GRANT parent TO issuer WITH ADMIN OPTION;
+      SET ROLE issuer;
+      GRANT parent TO grantee WITH ADMIN OPTION;
+      RESET ROLE
+    `,
     existing: 'GRANT parent TO grantee WITH ADMIN OPTION',
     grant: (withOption: boolean) =>
       `pgm.grantRoles('parent', 'grantee', {
@@ -103,6 +129,8 @@ describe.each(PG_VERSIONS)(
       dir = await mkdtemp(join(tmpdir(), 'pgm-grant-option-'));
       await client.query(`
         CREATE ROLE grantee;
+        CREATE ROLE issuer;
+        CREATE ROLE colleague;
         CREATE ROLE parent;
         CREATE SCHEMA grant_option;
         CREATE SCHEMA granted;
@@ -117,7 +145,9 @@ describe.each(PG_VERSIONS)(
           await client.query(`
             DROP SCHEMA IF EXISTS grant_option CASCADE;
             DROP SCHEMA IF EXISTS granted CASCADE;
+            DROP ROLE IF EXISTS colleague;
             DROP ROLE IF EXISTS grantee;
+            DROP ROLE IF EXISTS issuer;
             DROP ROLE IF EXISTS parent
           `);
         }
@@ -142,7 +172,7 @@ describe.each(PG_VERSIONS)(
 
     describe.each(grantCases)(
       '$method',
-      ({ existing, grant, held, option }) => {
+      ({ method, existing, otherGrantor, grant, held, option }) => {
         async function state() {
           return (
             await client.query<{ held: boolean; option: boolean }>(
@@ -182,6 +212,76 @@ describe.each(PG_VERSIONS)(
 
           await migrate('down');
           expect(await state()).toEqual({ held: true, option: false });
+        });
+
+        it('handles an option from another grantor', async () => {
+          await client.query(otherGrantor);
+          await writeFile(
+            join(dir, `${migrationName}.mjs`),
+            `export function up(pgm) { ${grant(false)}; }`
+          );
+
+          await migrate('up');
+          await migrate('down');
+
+          // Role grants are tracked per grantor only since PostgreSQL 16
+          const remains = method !== 'grantRoles' || Number(version) >= 16;
+          expect(await state()).toEqual({ held: true, option: remains });
+        });
+      }
+    );
+
+    describe.each([true, false])(
+      'grantRoles dependent memberships (onlyAdminOption: %s)',
+      (onlyAdminOption) => {
+        async function grantOnwards(cascade: boolean) {
+          await writeFile(
+            join(dir, `${migrationName}.mjs`),
+            `export function up(pgm) {
+              pgm.grantRoles('parent', 'grantee', {
+                withAdminOption: true, onlyAdminOption: ${onlyAdminOption},
+                cascade: ${cascade}
+              });
+            }`
+          );
+          await migrate('up');
+          await client.query(`
+            SET ROLE grantee;
+            GRANT parent TO colleague;
+            RESET ROLE
+          `);
+        }
+
+        async function isMember() {
+          return (
+            await client.query<{ member: boolean }>(
+              `SELECT pg_has_role('colleague', 'parent', 'MEMBER') AS member`
+            )
+          ).rows[0].member;
+        }
+
+        // PostgreSQL tracks dependent role grants only since version 16
+        it('revokes them with cascade on PostgreSQL 16+', async () => {
+          await grantOnwards(true);
+
+          await migrate('down');
+
+          expect(await isMember()).toBe(Number(version) < 16);
+        });
+
+        it('refuses to revert without cascade on PostgreSQL 16+', async () => {
+          await grantOnwards(false);
+
+          const outcome = await migrate('down').then(
+            () => 'reverted',
+            (error: Error) => error.message
+          );
+
+          expect(outcome).toContain(
+            Number(version) >= 16 ? 'dependent privileges exist' : 'reverted'
+          );
+
+          expect(await isMember()).toBe(true);
         });
       }
     );

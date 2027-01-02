@@ -29,13 +29,15 @@ Pass these in the same `grant_roles_options` object as the regular options. They
 | Option            | Type      | Description                                                       |
 | ----------------- | --------- | ----------------------------------------------------------------- |
 | `onlyAdminOption` | `boolean` | revoke only the admin option, not the membership; default `false` |
-| `cascade`         | `boolean` | also revoke dependent grants; default `false`                     |
+| `cascade`         | `boolean` | revoke dependent memberships on PostgreSQL 16+ (default `false`)  |
 
-With `onlyAdminOption: true`, the inferred `down` removes the admin option but
-**keeps the role membership**, so it does not fully undo the grant.
-Use it together with `withAdminOption: true`. Without it, `up` grants the
-membership but no admin option. The rollback leaves the membership in place, and
-still revokes any admin option that was granted before `up`.
+With `onlyAdminOption: true`, the inferred `down` issues `REVOKE ADMIN OPTION FOR`
+and **keeps the role membership**. It can revoke an admin option that predates `up`,
+even when `withAdminOption` was omitted. On PostgreSQL 16 and later, an admin
+option from another grantor can remain in effect.
+
+On PostgreSQL 16+, the rollback fails without `cascade: true` if the recipient has
+granted the role to others.
 
 ## Reverse Operation: `revokeRoles`
 
@@ -92,11 +94,13 @@ Pass these in the same `grant_options` object as the regular options. They apply
 | `onlyGrantOption` | `boolean` | revoke only the grant option, not the privileges; default `false` |
 | `cascade`         | `boolean` | also revoke dependent grants; default `false`                     |
 
-With `onlyGrantOption: true`, the inferred `down` removes the grant option but
-**keeps the privileges**, so it does not fully undo the grant.
-Use it together with `withGrantOption: true`. Without it, `up` grants the
-privileges but no grant option. The rollback leaves the privileges in place, and
-still revokes any grant option that was granted before `up`.
+With `onlyGrantOption: true`, the inferred `down` issues `REVOKE GRANT OPTION FOR`
+and **keeps the privileges**. It can revoke a grant option that predates `up`,
+even when `withGrantOption` was omitted. A grant option from another grantor
+can remain in effect.
+
+The rollback fails without `cascade: true` if the recipient has granted the
+privileges to others.
 
 Use `{ schema: 'app', name: 'foo' }` to select a schema-qualified table. The
 top-level `schema` option is used only with `tables: 'ALL'`; named selections
@@ -182,11 +186,13 @@ Pass these in the same `grant_options` object as the regular options. They apply
 | `onlyGrantOption` | `boolean` | revoke only the grant option, not the privileges; default `false` |
 | `cascade`         | `boolean` | also revoke dependent grants; default `false`                     |
 
-With `onlyGrantOption: true`, the inferred `down` removes the grant option but
-**keeps the privileges**, so it does not fully undo the grant.
-Use it together with `withGrantOption: true`. Without it, `up` grants the
-privileges but no grant option. The rollback leaves the privileges in place, and
-still revokes any grant option that was granted before `up`.
+With `onlyGrantOption: true`, the inferred `down` issues `REVOKE GRANT OPTION FOR`
+and **keeps the privileges**. It can revoke a grant option that predates `up`,
+even when `withGrantOption` was omitted. A grant option from another grantor
+can remain in effect.
+
+The rollback fails without `cascade: true` if the recipient has granted the
+privileges to others.
 
 ```ts
 pgm.grantOnSequences({
@@ -293,11 +299,13 @@ Pass these in the same `grant_options` object as the regular options. They apply
 | `onlyGrantOption` | `boolean` | revoke only the grant option, not the privileges; default `false` |
 | `cascade`         | `boolean` | also revoke dependent grants; default `false`                     |
 
-With `onlyGrantOption: true`, the inferred `down` removes the grant option but
-**keeps the privileges**, so it does not fully undo the grant.
-Use it together with `withGrantOption: true`. Without it, `up` grants the
-privileges but no grant option. The rollback leaves the privileges in place, and
-still revokes any grant option that was granted before `up`.
+With `onlyGrantOption: true`, the inferred `down` issues `REVOKE GRANT OPTION FOR`
+and **keeps the privileges**. It can revoke a grant option that predates `up`,
+even when `withGrantOption` was omitted. A grant option from another grantor
+can remain in effect.
+
+The rollback fails without `cascade: true` if the recipient has granted the
+privileges to others.
 
 ## Reverse Operation: `revokeOnSchemas`
 
